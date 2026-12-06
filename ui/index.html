@@ -1,0 +1,595 @@
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f5f8fc" />
+    <meta
+      name="description"
+      content="RetainIQ customer intelligence and retention platform"
+    />
+    <title>RetainIQ — Customer Intelligence</title>
+
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#overview">
+          <span class="brand-mark">R</span>
+          <span class="brand-name">
+            Retain<span>IQ</span>
+            <small>CUSTOMER INTELLIGENCE</small>
+          </span>
+        </a>
+
+        <div class="workspace-label">WORKSPACE</div>
+
+        <nav aria-label="Main navigation">
+          <button class="nav-item active" data-view="overview">
+            <img class="ui-icon" src="/static/assets/layout-dashboard.svg" alt="" />
+            <span>Overview</span>
+          </button>
+
+          <button class="nav-item" data-view="customer">
+            <img class="ui-icon" src="/static/assets/users-round.svg" alt="" />
+            <span>Customer 360</span>
+          </button>
+
+          <button class="nav-item" data-view="copilot">
+            <img class="ui-icon" src="/static/assets/sparkles.svg" alt="" />
+            <span>AI Assistant</span>
+            <b class="live-dot"></b>
+          </button>
+
+          <button class="nav-item" data-view="strategies">
+            <img class="ui-icon" src="/static/assets/diamond.svg" alt="" />
+            <span>Retention Studio</span>
+          </button>
+
+          <button class="nav-item" data-view="systems">
+            <img class="ui-icon" src="/static/assets/activity.svg" alt="" />
+            <span>System Health</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="profile">
+            <div class="avatar">RI</div>
+            <div class="profile-info">
+              <strong>RetainIQ Workspace</strong>
+              <small>Local environment</small>
+            </div>
+            <span class="more" aria-label="More options">
+              <img class="ui-icon" src="/static/assets/ellipsis.svg" alt="" />
+            </span>
+          </div>
+          <div class="version">RETAINIQ <span>v1.0.0</span></div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="crumb">
+            Workspace <span>/</span> <strong id="crumb">Overview</strong>
+          </div>
+          <div class="top-actions">
+            <span class="system-pill"><b></b> LOCAL SYSTEM</span>
+            <div class="top-avatar">H</div>
+          </div>
+        </header>
+
+        <!-- OVERVIEW -->
+        <section class="view active" id="overview">
+          <div class="page-heading">
+            <div>
+              <div class="eyebrow">CUSTOMER SUCCESS PLATFORM</div>
+              <h1>
+                Understand your customers.<br />
+                <em>Keep them longer.</em>
+              </h1>
+              <p class="subhead">
+                Identify customers at risk, understand their needs, and discover
+                intelligent retention opportunities.
+              </p>
+            </div>
+
+            <button class="primary-btn" data-goto="customer">
+              <img class="ui-icon" src="/static/assets/users-round.svg" alt="" />
+              Analyze a customer <span>↗</span>
+            </button>
+          </div>
+
+          <div class="stat-grid">
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>MODEL STATUS</span>
+                <span class="stat-icon">
+                  <img class="ui-icon" src="/static/assets/activity.svg" alt="" />
+                </span>
+              </div>
+              <div class="stat-value" id="model-status">Checking</div>
+              <div class="stat-foot">
+                <span class="status-dot"></span> Trained classifier
+              </div>
+            </article>
+
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>INTELLIGENCE TOOLS</span>
+                <span class="stat-icon">
+                  <img class="ui-icon" src="/static/assets/command.svg" alt="" />
+                </span>
+              </div>
+              <div class="stat-value">3 <small>tools</small></div>
+              <div class="stat-foot">Prediction · Search · Graph</div>
+            </article>
+
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>AGENT LIMIT</span>
+                <span class="stat-icon">
+                  <img class="ui-icon" src="/static/assets/refresh-cw.svg" alt="" />
+                </span>
+              </div>
+              <div class="stat-value">5 <small>steps max</small></div>
+              <div class="stat-foot">Dynamic tool selection</div>
+            </article>
+
+            <article class="stat-card">
+              <div class="stat-top">
+                <span>KNOWLEDGE BASE</span>
+                <span class="stat-icon">
+                  <img class="ui-icon" src="/static/assets/database.svg" alt="" />
+                </span>
+              </div>
+              <div class="stat-value" id="knowledge-status">Checking</div>
+              <div class="stat-foot">ChromaDB storage</div>
+            </article>
+          </div>
+
+          <div class="section-row">
+            <div>
+              <div class="eyebrow">GET STARTED</div>
+              <h2>What would you like to do?</h2>
+            </div>
+            <span class="muted-label">CHOOSE A WORKFLOW</span>
+          </div>
+
+          <div class="feature-grid">
+            <button class="feature-card" data-goto="customer">
+              <div class="feature-icon">
+                <img class="ui-icon" src="/static/assets/users-round.svg" alt="" />
+              </div>
+              <span class="feature-arrow">↗</span>
+              <h3>Analyze a customer</h3>
+              <p>
+                Enter customer information and let the trained model estimate
+                the likelihood of churn.
+              </p>
+              <div class="feature-link">
+                OPEN CUSTOMER ANALYSIS <span>→</span>
+              </div>
+            </button>
+
+            <button class="feature-card" data-goto="copilot">
+              <div class="feature-icon">
+                <img class="ui-icon" src="/static/assets/sparkles.svg" alt="" />
+              </div>
+              <span class="feature-arrow">↗</span>
+              <h3>Ask the AI assistant</h3>
+              <p>
+                Investigate customer situations and discover evidence-based
+                retention recommendations.
+              </p>
+              <div class="feature-link">OPEN AI ASSISTANT <span>→</span></div>
+            </button>
+
+            <button class="feature-card" data-goto="systems">
+              <div class="feature-icon">
+                <img class="ui-icon" src="/static/assets/activity.svg" alt="" />
+              </div>
+              <span class="feature-arrow">↗</span>
+              <h3>Check system health</h3>
+              <p>
+                Understand the status of the machine learning model, knowledge
+                base, graph, and agent.
+              </p>
+              <div class="feature-link">VIEW SYSTEM STATUS <span>→</span></div>
+            </button>
+          </div>
+
+          <div class="bottom-grid">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">SYSTEM ARCHITECTURE</div>
+                  <h3>How RetainIQ works</h3>
+                </div>
+                <span class="tag">LANGGRAPH</span>
+              </div>
+
+              <div class="pipeline">
+                <div class="pipe-node user-node">
+                  <span>
+                    <img class="ui-icon" src="/static/assets/users-round.svg" alt="" />
+                  </span>
+                  <b>USER</b>
+                  <small>Request</small>
+                </div>
+
+                <div class="pipe-line"></div>
+
+                <div class="pipe-node agent-node">
+                  <span>
+                    <img class="ui-icon" src="/static/assets/sparkles.svg" alt="" />
+                  </span>
+                  <b>AI AGENT</b>
+                  <small>Decision</small>
+                </div>
+
+                <div class="pipe-branch">
+                  <div class="pipe-node">
+                    <span>
+                      <img class="ui-icon" src="/static/assets/chart-column.svg" alt="" />
+                    </span>
+                    <b>ML MODEL</b>
+                    <small>Churn prediction</small>
+                  </div>
+                  <div class="pipe-node">
+                    <span>
+                      <img class="ui-icon" src="/static/assets/database.svg" alt="" />
+                    </span>
+                    <b>CHROMA DB</b>
+                    <small>Policy search</small>
+                  </div>
+                  <div class="pipe-node">
+                    <span>
+                      <img class="ui-icon" src="/static/assets/network.svg" alt="" />
+                    </span>
+                    <b>NEO4J</b>
+                    <small>Relationships</small>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="panel insight-panel">
+              <div class="eyebrow">ABOUT THE PLATFORM</div>
+              <h3>From customer data to meaningful action.</h3>
+              <p>
+                RetainIQ combines machine learning, semantic retrieval, and
+                graph relationships to support informed retention decisions.
+              </p>
+              <div class="snapshot-row">
+                <span>Agent workflow</span>
+                <strong>Dynamic</strong>
+              </div>
+              <div class="snapshot-row">
+                <span>Execution</span>
+                <strong>Local environment</strong>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- CUSTOMER 360 -->
+        <section class="view" id="customer">
+          <div class="page-heading compact">
+            <div>
+              <div class="eyebrow">CUSTOMER INTELLIGENCE</div>
+              <h1>Customer <em>360</em></h1>
+              <p class="subhead">
+                Review customer attributes and estimate their churn risk.
+              </p>
+            </div>
+
+            <div class="sample-control">
+              <label for="sample-select">DEMO CUSTOMER</label>
+              <select id="sample-select">
+                <option value="">Choose a sample</option>
+                <option value="high">High-risk example</option>
+                <option value="medium">Medium-risk example</option>
+                <option value="low">Low-risk example</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="customer-layout">
+            <div class="panel form-panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">CUSTOMER INFORMATION</div>
+                  <h3>Customer attributes</h3>
+                </div>
+                <span class="tag">19 FEATURES</span>
+              </div>
+
+              <form id="customer-form">
+                <div class="form-grid" id="customer-fields"></div>
+
+                <div class="form-actions">
+                  <button type="button" class="ghost-btn" id="reset-form">
+                    Reset
+                  </button>
+                  <button class="primary-btn" type="submit">
+                    Analyze customer <span>↗</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            <div class="panel result-panel">
+              <div class="eyebrow">ANALYSIS RESULT</div>
+              <h3>Churn risk assessment</h3>
+
+              <div id="prediction-empty" class="empty-state">
+                <div class="empty-orbit">
+                  <img class="ui-icon" src="/static/assets/activity.svg" alt="" />
+                </div>
+                <strong>Ready for analysis</strong>
+                <p>
+                  Select a sample customer or enter their information to
+                  generate a churn prediction.
+                </p>
+              </div>
+
+              <div id="prediction-result" class="hidden">
+                <div class="risk-gauge">
+                  <div class="gauge-value" id="risk-percent">—</div>
+                  <div class="gauge-label">CHURN PROBABILITY</div>
+                </div>
+
+                <div class="risk-level" id="risk-level">—</div>
+
+                <div class="result-detail">
+                  <span>Prediction</span>
+                  <strong id="risk-prediction">—</strong>
+                </div>
+
+                <div class="result-detail">
+                  <span>ML algorithm</span>
+                  <strong>Logistic Regression</strong>
+                </div>
+
+                <button class="secondary-btn full" id="continue-agent">
+                  Investigate with AI <span>→</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- AI ASSISTANT -->
+        <section class="view" id="copilot">
+          <div class="page-heading compact">
+            <div>
+              <div class="eyebrow">INTELLIGENT CUSTOMER ANALYSIS</div>
+              <h1>AI <em>Assistant</em></h1>
+              <p class="subhead">
+                Ask questions and let the agent investigate using the available
+                intelligence tools.
+              </p>
+            </div>
+            <span class="system-pill"><b></b> AGENT WORKFLOW</span>
+          </div>
+
+          <div class="copilot-layout">
+            <div class="panel chat-panel">
+              <div class="chat-head">
+                <div class="agent-orb">
+                  <img class="ui-icon" src="/static/assets/sparkles.svg" alt="" />
+                </div>
+                <div>
+                  <strong>RetainIQ Assistant</strong>
+                  <small><span class="status-dot"></span> Local AI agent</small>
+                </div>
+                <button class="ghost-btn small" id="clear-chat">
+                  Clear chat
+                </button>
+              </div>
+
+              <div class="chat-messages" id="chat-messages">
+                <div class="assistant-message">
+                  <span class="message-mark">
+                    <img class="ui-icon" src="/static/assets/sparkles.svg" alt="" />
+                  </span>
+                  <div>
+                    <strong>Welcome to RetainIQ.</strong>
+                    <p>
+                      I can help you understand customer churn risk, investigate
+                      retention offers, and retrieve relevant policy
+                      information. Load a customer profile first for a complete
+                      investigation.
+                    </p>
+
+                    <div class="suggestions">
+                      <button>Analyze this customer's churn risk</button>
+                      <button>Find suitable retention offers</button>
+                      <button>Explain the best retention approach</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <form class="chat-compose" id="chat-form">
+                <textarea
+                  id="chat-input"
+                  rows="1"
+                  placeholder="Ask something about your customer..."
+                ></textarea>
+
+                <button class="send-btn" type="submit" aria-label="Send message">
+                  <img class="ui-icon" src="/static/assets/send.svg" alt="" />
+                </button>
+
+                <div class="compose-note">
+                  Maximum 5 agent iterations per request
+                </div>
+              </form>
+            </div>
+
+            <aside class="panel trace-panel">
+              <div class="panel-head">
+                <div>
+                  <div class="eyebrow">AGENT TRANSPARENCY</div>
+                  <h3>Execution details</h3>
+                </div>
+                <span class="tag" id="trace-count">0 / 5</span>
+              </div>
+
+              <div class="trace-list" id="trace-list">
+                <div class="trace-placeholder">
+                  <span>
+                    <img class="ui-icon" src="/static/assets/workflow.svg" alt="" />
+                  </span>
+                  <strong>Nothing to display yet</strong>
+                  <p>
+                    When the agent uses a tool, its activity will appear here.
+                  </p>
+                </div>
+              </div>
+
+              <div class="trace-footer">
+                <span>MAXIMUM ITERATIONS</span>
+                <strong>05</strong>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- RETENTION STUDIO -->
+        <section class="view" id="strategies">
+          <div class="page-heading compact">
+            <div>
+              <div class="eyebrow">CUSTOMER RETENTION</div>
+              <h1>Retention <em>Studio</em></h1>
+              <p class="subhead">
+                Explore retention strategies available in the project knowledge
+                graph.
+              </p>
+            </div>
+          </div>
+
+          <div class="strategy-grid">
+            <article class="strategy-card">
+              <div class="strategy-symbol">
+                <img class="ui-icon" src="/static/assets/arrow-up-right.svg" alt="" />
+              </div>
+              <span class="tag">CONTRACT</span>
+              <h3>Contract Upgrade Incentive</h3>
+              <p>
+                Encourage eligible month-to-month customers to consider a
+                longer-term contract.
+              </p>
+              <small>Customer segment → Eligible offer</small>
+            </article>
+
+            <article class="strategy-card">
+              <div class="strategy-symbol">
+                <img class="ui-icon" src="/static/assets/workflow.svg" alt="" />
+              </div>
+              <span class="tag">SERVICE</span>
+              <h3>Technical Support Assistance</h3>
+              <p>
+                Offer additional support when technical difficulties may
+                contribute to customer churn.
+              </p>
+              <small>Service → Related offer</small>
+            </article>
+
+            <article class="strategy-card">
+              <div class="strategy-symbol">
+                <img class="ui-icon" src="/static/assets/shield-check.svg" alt="" />
+              </div>
+              <span class="tag">VALUE ADD</span>
+              <h3>Security Service Promotion</h3>
+              <p>
+                Highlight additional security services where they provide
+                relevant customer value.
+              </p>
+              <small>Service → Related offer</small>
+            </article>
+
+            <article class="strategy-card">
+              <div class="strategy-symbol">
+                <img class="ui-icon" src="/static/assets/mail.svg" alt="" />
+              </div>
+              <span class="tag">ENGAGEMENT</span>
+              <h3>Retention Communication</h3>
+              <p>
+                Prepare personalized communication explaining available services
+                and benefits.
+              </p>
+              <small>Strategy descriptions from project setup</small>
+            </article>
+          </div>
+
+          <div class="notice">
+            <span>
+              <img class="ui-icon" src="/static/assets/info.svg" alt="" />
+            </span>
+            <p>
+              <strong>Important:</strong>
+              These are general strategy descriptions, not guaranteed discounts
+              or confirmed customer eligibility. Ask the AI assistant to
+              validate a recommendation using the available evidence.
+            </p>
+          </div>
+        </section>
+
+        <!-- SYSTEM HEALTH -->
+        <section class="view" id="systems">
+          <div class="page-heading compact">
+            <div>
+              <div class="eyebrow">PLATFORM MONITORING</div>
+              <h1>System <em>Health</em></h1>
+              <p class="subhead">Check the components that power RetainIQ.</p>
+            </div>
+
+            <button class="secondary-btn" id="refresh-health">
+              <img class="ui-icon" src="/static/assets/refresh-cw.svg" alt="" />
+              Refresh status
+            </button>
+          </div>
+
+          <div class="system-grid" id="system-grid">
+            <div class="panel">Loading component status...</div>
+          </div>
+
+          <div class="panel runtime-panel">
+            <div class="eyebrow">ENVIRONMENT INFORMATION</div>
+            <h3>Local execution environment</h3>
+            <p>
+              The interface runs locally. Customer predictions require the
+              trained ML model. Agent requests require a configured Ollama
+              model. Semantic retrieval requires an initialized ChromaDB
+              collection, while graph queries require a reachable Neo4j
+              database.
+            </p>
+
+            <div class="runtime-tags">
+              <span>FastAPI</span>
+              <span>LangGraph</span>
+              <span>Ollama</span>
+              <span>ChromaDB</span>
+              <span>Neo4j</span>
+              <span>Scikit-learn</span>
+            </div>
+          </div>
+        </section>
+
+        <footer class="footer">
+          <span>RETAINIQ <b>·</b> CUSTOMER INTELLIGENCE</span>
+          <span>Responsible customer retention decisions</span>
+        </footer>
+      </main>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>
