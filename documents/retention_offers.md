@@ -48,7 +48,7 @@ Description:
 Send personalized retention communication explaining available services and benefits.
 
 Recommended for:
-Customers with medium or high churn risk when a specific promotional offer cannot be confidently selected.
+Customers with low, medium or high churn risk when a specific promotional offer cannot be confidently selected.
 
 Potential benefit:
 Provides a personalized customer experience without making an unsupported offer.

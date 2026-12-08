@@ -2,11 +2,90 @@ from pathlib import Path
 from typing import Any
 
 import joblib
+import math
 import pandas as pd
-
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = PROJECT_ROOT / "models" / "churn_model.joblib"
+
+# Values the encoder was trained on. Anything else would be silently
+# ignored by the encoder, so it is rejected here instead.
+ALLOWED_CATEGORIES = {
+    "gender": {"Female", "Male"},
+    "Partner": {"Yes", "No"},
+    "Dependents": {"Yes", "No"},
+    "PhoneService": {"Yes", "No"},
+    "MultipleLines": {"No", "Yes", "No phone service"},
+    "InternetService": {"DSL", "Fiber optic", "No"},
+    "OnlineSecurity": {"Yes", "No", "No internet service"},
+    "OnlineBackup": {"Yes", "No", "No internet service"},
+    "DeviceProtection": {"Yes", "No", "No internet service"},
+    "TechSupport": {"Yes", "No", "No internet service"},
+    "StreamingTV": {"Yes", "No", "No internet service"},
+    "StreamingMovies": {"Yes", "No", "No internet service"},
+    "Contract": {"Month-to-month", "One year", "Two year"},
+    "PaperlessBilling": {"Yes", "No"},
+    "PaymentMethod": {
+        "Electronic check",
+        "Mailed check",
+        "Bank transfer (automatic)",
+        "Credit card (automatic)",
+    },
+}
+
+NUMERIC_RANGES = {
+    "SeniorCitizen": (0, 1),
+    "tenure": (0, 120),
+    "MonthlyCharges": (0, 10000),
+    "TotalCharges": (0, 1000000),
+}
+
+REQUIRED_COLUMNS = [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges",
+]
+
+
+def apply_overrides(
+    customer: dict[str, Any],
+    overrides: dict[str, Any] | None,
+) -> tuple[dict[str, Any], list[str]]:
+    """Return a changed copy of the record and any unknown field names."""
+
+    merged = dict(customer) if isinstance(customer, dict) else {}
+
+    if overrides is None:
+        return merged, []
+
+    if not isinstance(overrides, dict):
+        return merged, ["overrides"]
+
+    unknown = []
+
+    for field, value in overrides.items():
+        if field not in REQUIRED_COLUMNS:
+            unknown.append(str(field))
+        else:
+            merged[field] = value
+
+    return merged, sorted(unknown)
 
 
 class ChurnPredictor:
@@ -41,27 +120,7 @@ class ChurnPredictor:
             df = pd.DataFrame([customer])
 
             # The trained model expects these columns.
-            required_columns = [
-                "gender",
-                "SeniorCitizen",
-                "Partner",
-                "Dependents",
-                "tenure",
-                "PhoneService",
-                "MultipleLines",
-                "InternetService",
-                "OnlineSecurity",
-                "OnlineBackup",
-                "DeviceProtection",
-                "TechSupport",
-                "StreamingTV",
-                "StreamingMovies",
-                "Contract",
-                "PaperlessBilling",
-                "PaymentMethod",
-                "MonthlyCharges",
-                "TotalCharges",
-            ]
+            required_columns = REQUIRED_COLUMNS
 
             missing_columns = [
                 column
@@ -109,12 +168,41 @@ class ChurnPredictor:
                     "invalid_fields": invalid_columns,
                 }
 
+            # Values must be known categories and inside the training
+            # range; otherwise the encoder would hide the mistake.
+            invalid_fields = []
+
+            for column, allowed in ALLOWED_CATEGORIES.items():
+                value = df.at[0, column]
+                if not isinstance(value, str) or value not in allowed:
+                    invalid_fields.append(column)
+
+            for column, (low, high) in NUMERIC_RANGES.items():
+                value = float(df.at[0, column])
+
+                if (
+                    not math.isfinite(value)
+                    or value < low
+                    or value > high
+                ):
+                    invalid_fields.append(column)
+
+            if invalid_fields:
+                return {
+                    "success": False,
+                    "error": "Invalid customer values.",
+                    "invalid_fields": sorted(invalid_fields),
+                }
+
             prediction = int(model.predict(df)[0])
 
-            probability = float(
-                model.predict_proba(df)[0][1]
+            probability = round(
+                float(model.predict_proba(df)[0][1]),
+                4,
             )
 
+            # Compare the rounded value that the user sees, so the
+            # displayed probability and the risk band always agree.
             if probability >= 0.70:
                 risk_level = "High"
             elif probability >= 0.40:
@@ -129,10 +217,7 @@ class ChurnPredictor:
             return {
                 "success": True,
                 "prediction": churn_prediction,
-                "churn_probability": round(
-                    probability,
-                    4,
-                ),
+                "churn_probability": probability,
                 "risk_level": risk_level,
             }
 

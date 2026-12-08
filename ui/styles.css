@@ -666,6 +666,18 @@ button:disabled {
   white-space: nowrap;
 }
 
+.tag.off {
+  border-color: #fed7aa;
+  background: #fff7ed;
+  color: var(--amber);
+}
+
+.heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ARCHITECTURE PIPELINE */
 
 .pipeline {
