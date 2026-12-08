@@ -43,7 +43,7 @@ def run_ml_tool(customer_data: dict[str, Any]) -> dict[str, Any]:
         result = ml_predictor.predict(customer_data)
 
         return {
-            "success": True,
+            "success": result.get("success") is True,
             "tool": "ml_prediction",
             "result": result,
         }
@@ -87,7 +87,7 @@ def run_vector_tool(
         )
 
         return {
-            "success": True,
+            "success": result.get("success") is True,
             "tool": "vector_search",
             "result": result,
         }
@@ -108,38 +108,41 @@ def run_graph_tool(
     risk_level: str | None = None,
     service: str | None = None,
     contract: str | None = None,
+    contracts: list[str] | None = None,
+    customer_data: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     try:
 
-        if risk_level or service or contract:
+        if risk_level or service or contract or contracts:
 
             try:
                 tool = _get_graph_tool()
 
             except Exception as e:
-                # Same result shape GraphQueryTool uses for its own
-                # query failures: the call completed, the failure is
-                # reported inside "results", and the agent continues
-                # with its remaining tools instead of crashing.
                 return {
-                    "success": True,
+                    "success": False,
                     "tool": "graph_query",
                     "results": {
                         "success": False,
                         "query_type": "connection",
                         "error": f"Neo4j is unavailable: {e}",
                     },
+                    "error": f"Neo4j is unavailable: {e}",
                 }
 
         if risk_level:
             result = tool.get_eligible_offers(
-                risk_level
+                risk_level,
+                contract=contract,
+                customer_data=customer_data,
             )
 
-        elif service or contract:
+        elif service or contract or contracts:
             result = tool.get_related_offers(
                 service=service,
                 contract=contract,
+                contracts=contracts,
+                customer_data=customer_data,
             )
 
         else:
@@ -153,7 +156,7 @@ def run_graph_tool(
             }
 
         return {
-            "success": True,
+            "success": result.get("success") is True,
             "tool": "graph_query",
             "results": result,
         }
@@ -179,6 +182,7 @@ def execute_tool(
     risk_level: str | None = None,
     service: str | None = None,
     contract: str | None = None,
+    contracts: list[str] | None = None,
 ) -> dict[str, Any]:
 
     try:
@@ -223,6 +227,13 @@ def execute_tool(
             if "top_k" in tool_input:
                 top_k = tool_input.get("top_k", top_k)
 
+            if not isinstance(top_k, int) or isinstance(top_k, bool):
+                return {
+                    "success": False,
+                    "tool": "vector_search",
+                    "error": "top_k must be an integer.",
+                }
+
             if not isinstance(query, str):
                 return {
                     "success": False,
@@ -253,10 +264,15 @@ def execute_tool(
             if contract is None:
                 contract = tool_input.get("contract")
 
+            if contracts is None:
+                contracts = tool_input.get("contracts")
+
             return run_graph_tool(
                 risk_level=risk_level,
                 service=service,
                 contract=contract,
+                contracts=contracts,
+                customer_data=customer_data,
             )
 
         # ----------------------------------------------------

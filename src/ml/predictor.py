@@ -8,6 +8,59 @@ import pandas as pd
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = PROJECT_ROOT / "models" / "churn_model.joblib"
 
+# The trained model expects these columns.
+REQUIRED_COLUMNS = [
+    "gender",
+    "SeniorCitizen",
+    "Partner",
+    "Dependents",
+    "tenure",
+    "PhoneService",
+    "MultipleLines",
+    "InternetService",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+    "Contract",
+    "PaperlessBilling",
+    "PaymentMethod",
+    "MonthlyCharges",
+    "TotalCharges",
+]
+
+CATEGORY_VALUES = {
+    "gender": {"Female", "Male"},
+    "Partner": {"Yes", "No"},
+    "Dependents": {"Yes", "No"},
+    "PhoneService": {"Yes", "No"},
+    "MultipleLines": {"Yes", "No", "No phone service"},
+    "InternetService": {"DSL", "Fiber optic", "No"},
+    "OnlineSecurity": {"Yes", "No", "No internet service"},
+    "OnlineBackup": {"Yes", "No", "No internet service"},
+    "DeviceProtection": {"Yes", "No", "No internet service"},
+    "TechSupport": {"Yes", "No", "No internet service"},
+    "StreamingTV": {"Yes", "No", "No internet service"},
+    "StreamingMovies": {"Yes", "No", "No internet service"},
+    "Contract": {"Month-to-month", "One year", "Two year"},
+    "PaperlessBilling": {"Yes", "No"},
+    "PaymentMethod": {
+        "Electronic check",
+        "Mailed check",
+        "Bank transfer (automatic)",
+        "Credit card (automatic)",
+    },
+}
+
+NUMERIC_RANGES = {
+    "SeniorCitizen": (0, 1),
+    "tenure": (0, 100),
+    "MonthlyCharges": (0, 1000),
+    "TotalCharges": (0, 100000),
+}
+
 
 class ChurnPredictor:
     """Independent customer churn prediction tool."""
@@ -40,32 +93,9 @@ class ChurnPredictor:
 
             df = pd.DataFrame([customer])
 
-            # The trained model expects these columns.
-            required_columns = [
-                "gender",
-                "SeniorCitizen",
-                "Partner",
-                "Dependents",
-                "tenure",
-                "PhoneService",
-                "MultipleLines",
-                "InternetService",
-                "OnlineSecurity",
-                "OnlineBackup",
-                "DeviceProtection",
-                "TechSupport",
-                "StreamingTV",
-                "StreamingMovies",
-                "Contract",
-                "PaperlessBilling",
-                "PaymentMethod",
-                "MonthlyCharges",
-                "TotalCharges",
-            ]
-
             missing_columns = [
                 column
-                for column in required_columns
+                for column in REQUIRED_COLUMNS
                 if column not in df.columns
             ]
 
@@ -77,42 +107,47 @@ class ChurnPredictor:
                 }
 
             # Keep only the columns used during training
-            df = df[required_columns]
+            df = df[REQUIRED_COLUMNS].copy()
 
-            # Convert numeric fields
-            numeric_columns = [
-                "SeniorCitizen",
-                "tenure",
-                "MonthlyCharges",
-                "TotalCharges",
+            invalid_columns = [
+                column
+                for column, allowed in CATEGORY_VALUES.items()
+                if df[column].iloc[0] not in allowed
             ]
 
-            for column in numeric_columns:
+            for column, (lowest, highest) in NUMERIC_RANGES.items():
                 df[column] = pd.to_numeric(
                     df[column],
                     errors="coerce",
                 )
+                value = df[column].iloc[0]
 
-            # Check for invalid numeric values
-            if df[numeric_columns].isna().any().any():
-                invalid_columns = (
-                    df[numeric_columns]
-                    .columns[
-                        df[numeric_columns].isna().any()
-                    ]
-                    .tolist()
-                )
+                if (
+                    pd.isna(value)
+                    or value != value
+                    or value in (float("inf"), float("-inf"))
+                    or not lowest <= value <= highest
+                ):
+                    invalid_columns.append(column)
+
+            if invalid_columns:
+                invalid_columns = sorted(set(invalid_columns))
 
                 return {
                     "success": False,
-                    "error": "Invalid numeric customer data.",
+                    "error": (
+                        "Invalid customer values: "
+                        + ", ".join(invalid_columns)
+                        + "."
+                    ),
                     "invalid_fields": invalid_columns,
                 }
 
             prediction = int(model.predict(df)[0])
 
-            probability = float(
-                model.predict_proba(df)[0][1]
+            probability = round(
+                float(model.predict_proba(df)[0][1]),
+                4,
             )
 
             if probability >= 0.70:
@@ -129,10 +164,7 @@ class ChurnPredictor:
             return {
                 "success": True,
                 "prediction": churn_prediction,
-                "churn_probability": round(
-                    probability,
-                    4,
-                ),
+                "churn_probability": probability,
                 "risk_level": risk_level,
             }
 

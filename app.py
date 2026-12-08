@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import json
+import os
+import socket
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -47,17 +50,23 @@ def health():
     checks = {
         "api": True,
         "model": (ROOT / "models" / "churn_model.joblib").exists(),
-        "vector_db": (ROOT / "vector_db").exists(),
+        "vector_db": (ROOT / "vector_db" / "chroma.sqlite3").exists(),
         "samples": SAMPLES_FILE.exists(),
     }
-    return {"status": "online" if checks["api"] else "offline", "checks": checks}
+    return {
+        "status": "online" if all(checks.values()) else "degraded",
+        "checks": checks,
+    }
 
 
 @app.get("/api/samples")
 def samples():
     if not SAMPLES_FILE.exists():
         raise HTTPException(404, "Sample customer file is missing.")
-    return json.loads(SAMPLES_FILE.read_text(encoding="utf-8"))
+    try:
+        return json.loads(SAMPLES_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise HTTPException(404, "Sample customer file is unreadable.")
 
 
 @app.get("/api/schema")
@@ -81,6 +90,8 @@ def predict(payload: PredictionRequest):
 
 @app.post("/api/chat")
 def chat(payload: ChatRequest):
+    if not payload.message.strip():
+        raise HTTPException(422, "message must not be blank")
     try:
         from src.agent.graph import run_agent
         result = run_agent(user_query=payload.message, customer_data=payload.customer)
@@ -89,12 +100,48 @@ def chat(payload: ChatRequest):
         raise HTTPException(500, f"Agent execution failed: {exc}") from exc
 
 
+def _reachable(value: str | None, default_port: int) -> bool:
+    if not value:
+        return False
+
+    if "://" not in value:
+        value = "//" + value
+
+    parsed = urlparse(value)
+    host = parsed.hostname or "127.0.0.1"
+    port = parsed.port or default_port
+
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
 @app.get("/api/tools/status")
 def tools_status():
-    status: dict[str, Any] = {
-        "ml": {"available": (ROOT / "models" / "churn_model.joblib").exists(), "detail": "Trained Logistic Regression artifact"},
-        "vector": {"available": (ROOT / "vector_db").exists(), "detail": "Persistent ChromaDB collection"},
-        "graph": {"available": bool(__import__('os').getenv('NEO4J_URI')), "state_label": "CONFIGURED" if __import__('os').getenv('NEO4J_URI') else "NOT CONFIGURED", "detail": "Credentials found; live connectivity is verified when a graph query runs"},
-        "agent": {"available": True, "state_label": "WORKFLOW READY", "detail": "LangGraph workflow is present; Ollama model must be running for chat requests"},
+    neo4j_uri = os.getenv("NEO4J_URI")
+    ollama_host = os.getenv("OLLAMA_HOST", "http://127.0.0.1:11434")
+    graph_ready = _reachable(neo4j_uri, 7687)
+    agent_ready = _reachable(ollama_host, 11434)
+
+    return {
+        "ml": {
+            "available": (ROOT / "models" / "churn_model.joblib").exists(),
+            "detail": "Trained Logistic Regression artifact",
+        },
+        "vector": {
+            "available": (ROOT / "vector_db" / "chroma.sqlite3").exists(),
+            "detail": "Persistent ChromaDB collection",
+        },
+        "graph": {
+            "available": graph_ready,
+            "state_label": "CONFIGURED" if neo4j_uri else "NOT CONFIGURED",
+            "detail": "Live Neo4j reachability is checked on this request",
+        },
+        "agent": {
+            "available": agent_ready,
+            "state_label": "OLLAMA REACHABLE" if agent_ready else "OLLAMA DOWN",
+            "detail": "LangGraph workflow is present; Ollama must be running",
+        },
     }
-    return status

@@ -118,9 +118,19 @@ customer-churn-agent-retainiq/
 |       |-- graph.py
 |
 |-- tests/
+|   |-- conftest.py
 |   |-- test_agent.py
 |   |-- test_decision_logic.py
 |   |-- test_error_handling.py
+|   |-- test_tools.py
+|
+|-- docs/
+|   |-- architecture_diagram.png
+|   |-- test_logs/
+|
+|-- vector_db/
+|   |-- chroma.sqlite3
+|   |-- <collection>/
 |
 |-- ui/
     |-- index.html
@@ -131,7 +141,7 @@ customer-churn-agent-retainiq/
         |-- SVG icons
 ```
 
-**Note:** `vector_db/` is generated locally during vector database initialization and is excluded from version control. The original dataset containing customer identifiers is also excluded. The repository includes the public dataset version without the `customerID` column.
+**Note:** the trained `models/churn_model.joblib` and the built `vector_db/` are committed artifacts, so the application can start without retraining or re-ingesting. The original dataset containing customer identifiers is excluded. The repository includes the public dataset version without the `customerID` column.
 
 ---
 
@@ -215,7 +225,7 @@ The training script reads the public dataset included in the repository.
 Run:
 
 ```powershell
-python src/ml/train.py
+python -m src.ml.train
 ```
 
 The script trains the model, evaluates it, and saves the updated model artifact and metadata in the `models/` directory.
@@ -278,7 +288,7 @@ vector_db/
 ### Build the Knowledge Base
 
 ```powershell
-python src/vector/ingest.py
+python -m src.vector.ingest
 ```
 
 The ingestion process loads the source documents, creates embeddings, and stores them in the local vector database.
@@ -326,6 +336,8 @@ The graph query component supports filtering based on:
 - Service.
 - Contract.
 
+Eligibility is stored as graph relationships: `CustomerSegment`, `Service` and `Contract` connect to an `Offer` with `ELIGIBLE_FOR`, `RELATED_TO` and `REQUIRES_CONTRACT`, and a `NOT_FOR` edge points to a `Condition` such as `InternetService = No`. The Cypher query filters on these relationships, so an offer that requires a month-to-month contract is not returned for a two-year customer.
+
 ### Initialize the Graph
 
 Start your local Neo4j instance and configure the connection settings in `.env`.
@@ -333,7 +345,7 @@ Start your local Neo4j instance and configure the connection settings in `.env`.
 Then run:
 
 ```powershell
-python src/graph/setup.py
+python -m src.graph.setup
 ```
 
 **Important:** The current setup script clears existing graph nodes before seeding its demo data. Use a dedicated project database. Do not run it against a database containing unrelated data.
@@ -409,18 +421,18 @@ logs
 
 At each iteration, the local LLM analyzes the user request, customer data, and previous tool results to propose the next action.
 
-The workflow includes deterministic safeguards:
+The workflow includes a few safety checks, not a fixed plan:
 
-- Successfully executed tools are not repeated.
-- Graph queries requiring a risk level wait for the ML result when necessary.
-- Incomplete customer information prevents an invalid prediction.
-- Final responses require supporting tool evidence.
-- Customer values and risk levels are taken from application state and tool results rather than invented by the LLM.
+- The LLM chooses each action from the request and the previous tool results.
+- The same tool may run again with a different input; an identical call is refused.
+- ML does not run with missing or invalid customer fields; the agent asks for the essential information instead.
+- A graph risk level must come from a successful ML prediction.
+- A greeting or unrelated request needs no tool.
 - The workflow has a maximum of five iterations.
 
 A policy-related question can use vector retrieval without running an unnecessary prediction. A complete customer retention request can involve multiple tools.
 
-The final response is based on the available tool results and should distinguish between model predictions and retention recommendations.
+The code writes the final answer from the tool results. Then one LLM call may add a short explanation, labelled "Model explanation (AI-generated; the facts above are authoritative):". The explanation is dropped if it contains a number not in the facts, a different risk level, an unknown offer, or words such as discount, free or guarantee. No explanation is requested when ML failed or there is no evidence.
 
 ---
 
@@ -525,7 +537,7 @@ Never commit the real `.env` file or expose database credentials.
 ### 5. Prepare the Vector Database
 
 ```powershell
-python src/vector/ingest.py
+python -m src.vector.ingest
 ```
 
 ### 6. Initialize Neo4j
@@ -533,7 +545,7 @@ python src/vector/ingest.py
 Start your Neo4j database, then run:
 
 ```powershell
-python src/graph/setup.py
+python -m src.graph.setup
 ```
 
 See the Neo4j section for the database-reset warning.
@@ -638,45 +650,22 @@ http://127.0.0.1:8000/docs
 
 ## Testing
 
-The project includes three test modules.
-
-Run the decision logic tests:
+The project uses pytest. From the project root:
 
 ```powershell
-python tests/test_decision_logic.py
+python -m pytest tests -q
 ```
 
-Run the error-handling tests:
+| Test module | What it checks |
+|---|---|
+| `tests/test_decision_logic.py` | LLM action choices, repeat blocking, missing data, contract grounding |
+| `tests/test_agent.py` | A complete agent run with a scripted LLM and fake tool results |
+| `tests/test_error_handling.py` | Invalid tool inputs and missing customer data |
+| `tests/test_tools.py` | Each tool alone: one successful call and one failure |
 
-```powershell
-python tests/test_error_handling.py
-```
+The ML and ChromaDB tests use the real model and vector store. The Neo4j test uses the configured database and is skipped with a reason when it is unreachable. The agent tests use a scripted LLM, so the suite does not need a live model.
 
-Run the agent integration tests:
-
-```powershell
-python tests/test_agent.py
-```
-
-### Recorded Test Results
-
-The recorded test runs passed:
-
-| Test Category | Result |
-|---|---:|
-| Decision Logic | 16/16 |
-| Error Handling | 6/6 |
-| Integration | 3/3 |
-| **Total** | **25/25** |
-
-The tests cover:
-
-- Dynamic action selection.
-- Agent routing and stopping behavior.
-- Prevention of repeated tool execution.
-- Missing and incomplete customer information.
-- Invalid tool inputs.
-- Integration of ML, vector retrieval, and graph queries.
+Recorded run: 31 tests passed (the Neo4j case ran against the local database). Real tool and agent transcripts are in `docs/test_logs/`, with an index in its `README.md`.
 
 Integration tests require the relevant local services and artifacts to be available. Decision-logic tests use a scripted LLM for controlled workflow testing.
 
@@ -739,12 +728,11 @@ The first installation and model downloads require internet access. Once the req
 
 ## Limitations
 
-- The churn classifier is trained on the provided telecom dataset; its performance may differ on other customer populations.
-- The retention knowledge base contains a limited collection of project documents.
-- Neo4j recommendations depend on the relationships defined in the demonstration graph.
-- The local LLM may produce imperfect action proposals; deterministic safeguards help constrain workflow execution.
-- The system is an academic demonstration and is not a validated production customer-retention platform.
-- Retention offers should not be interpreted as verified commercial offers or guaranteed customer eligibility.
+- The classifier is trained on one telecom dataset; results on other customer populations are uncertain.
+- The vector store covers only the three project documents.
+- Neo4j offers are demonstration records, not verified commercial offers or individual eligibility.
+- The 3B local model may choose a poor action; the safety checks and the fact-based answer limit the effect.
+- The system is an academic demonstration, not a production retention platform.
 
 ---
 

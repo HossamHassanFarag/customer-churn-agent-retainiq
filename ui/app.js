@@ -5,78 +5,82 @@ let currentCustomer = {};
 let lastPrediction = null;
 
 const fields = [
-  ["gender", "Gender", "select", ["Female", "Male"]],
-  ["SeniorCitizen", "Senior citizen", "select", ["0", "1"]],
-  ["Partner", "Partner", "select", ["Yes", "No"]],
-  ["Dependents", "Dependents", "select", ["Yes", "No"]],
+  ["gender", "Gender", "select", [
+    "Female",
+    "Male",
+  ]],
+  ["SeniorCitizen", "Senior citizen", "select", [
+    "0",
+    "1",
+  ]],
+  ["Partner", "Partner", "select", [
+    "Yes",
+    "No",
+  ]],
+  ["Dependents", "Dependents", "select", [
+    "Yes",
+    "No",
+  ]],
   ["tenure", "Tenure (months)", "number"],
-  ["PhoneService", "Phone service", "select", ["Yes", "No"]],
-  [
-    "MultipleLines",
-    "Multiple lines",
-    "select",
-    ["No", "Yes", "No phone service"],
-  ],
-  [
-    "InternetService",
-    "Internet service",
-    "select",
-    ["DSL", "Fiber optic", "No"],
-  ],
-  [
-    "OnlineSecurity",
-    "Online security",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "OnlineBackup",
-    "Online backup",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "DeviceProtection",
-    "Device protection",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "TechSupport",
-    "Tech support",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "StreamingTV",
-    "Streaming TV",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "StreamingMovies",
-    "Streaming movies",
-    "select",
-    ["Yes", "No", "No internet service"],
-  ],
-  [
-    "Contract",
-    "Contract",
-    "select",
-    ["Month-to-month", "One year", "Two year"],
-  ],
-  ["PaperlessBilling", "Paperless billing", "select", ["Yes", "No"]],
-  [
-    "PaymentMethod",
-    "Payment method",
-    "select",
-    [
-      "Electronic check",
-      "Mailed check",
-      "Bank transfer (automatic)",
-      "Credit card (automatic)",
-    ],
-  ],
+  ["PhoneService", "Phone service", "select", [
+    "Yes",
+    "No",
+  ]],
+  ["MultipleLines", "Multiple lines", "select", [
+    "No",
+    "Yes",
+    "No phone service",
+  ]],
+  ["InternetService", "Internet service", "select", [
+    "DSL",
+    "Fiber optic",
+    "No",
+  ]],
+  ["OnlineSecurity", "Online security", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["OnlineBackup", "Online backup", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["DeviceProtection", "Device protection", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["TechSupport", "Tech support", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["StreamingTV", "Streaming TV", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["StreamingMovies", "Streaming movies", "select", [
+    "Yes",
+    "No",
+    "No internet service",
+  ]],
+  ["Contract", "Contract", "select", [
+    "Month-to-month",
+    "One year",
+    "Two year",
+  ]],
+  ["PaperlessBilling", "Paperless billing", "select", [
+    "Yes",
+    "No",
+  ]],
+  ["PaymentMethod", "Payment method", "select", [
+    "Electronic check",
+    "Mailed check",
+    "Bank transfer (automatic)",
+    "Credit card (automatic)",
+  ]],
   ["MonthlyCharges", "Monthly charges", "number"],
   ["TotalCharges", "Total charges", "number"],
 ];
@@ -162,6 +166,11 @@ function buildForm() {
     if (type === "select") {
       input = document.createElement("select");
 
+      const blank = document.createElement("option");
+      blank.value = "";
+      blank.textContent = "Select...";
+      input.append(blank);
+
       options.forEach((v) => {
         const o = document.createElement("option");
         o.value = v;
@@ -189,8 +198,8 @@ function fillForm(data) {
   fields.forEach(([key]) => {
     const el = $("#f-" + key);
 
-    if (el && data[key] !== undefined) {
-      el.value = data[key];
+    if (el) {
+      el.value = data[key] !== undefined ? data[key] : "";
     }
   });
 }
@@ -200,8 +209,14 @@ function readForm() {
 
   fields.forEach(([key, , type]) => {
     const el = $("#f-" + key);
+    const value = el.value.trim();
 
-    data[key] = type === "number" ? Number(el.value) : el.value;
+    if (type === "number") {
+      if (value === "") return;
+      data[key] = Number(value);
+    } else {
+      data[key] = el.value;
+    }
 
     if (key === "SeniorCitizen") {
       data[key] = Number(data[key]);
@@ -394,9 +409,10 @@ function renderTrace(logs = []) {
 
   host.innerHTML = "";
 
-  const tools = logs.filter((x) => x.action);
+  const tools = logs.filter((x) => x.action || x.selected_action);
 
-  $("#trace-count").textContent = Math.min(tools.length, 5) + " / 5";
+  $("#trace-count").textContent =
+    Math.min(tools.filter((x) => x.tool_output).length, 5) + " / 5";
 
   if (!tools.length) {
     const placeholder = document.createElement("div");
@@ -421,6 +437,8 @@ function renderTrace(logs = []) {
     const el = document.createElement("div");
     el.className = "trace-item";
 
+    const action = item.action || item.selected_action;
+
     const label =
       {
         ml_prediction: "ML · Churn prediction",
@@ -428,7 +446,7 @@ function renderTrace(logs = []) {
         graph_query: "NEO4J · Relationship query",
         final: "Final response",
         ask_user: "Request information",
-      }[item.action] || item.action;
+      }[action] || action;
 
     const reason = item.reason || "Action selected by the agent";
 
@@ -438,7 +456,7 @@ function renderTrace(logs = []) {
 
     meta.textContent =
       `ITERATION ${item.iteration ?? "—"} · ` +
-      `${item.action === "final" ? "DECISION" : "TOOL ACTION"}`;
+      `${result ? "TOOL ACTION" : "DECISION"} · ${action}`;
 
     const heading = document.createElement("strong");
     heading.textContent = label;
@@ -454,6 +472,21 @@ function renderTrace(logs = []) {
         : "");
 
     el.append(meta, heading, description);
+
+    if (item.tool_input && Object.keys(item.tool_input).length) {
+      const input = document.createElement("small");
+      input.textContent =
+        "Input: " + JSON.stringify(item.tool_input).slice(0, 220);
+      el.append(input);
+    }
+
+    if (result) {
+      const output = document.createElement("small");
+      output.textContent =
+        "Output: " + JSON.stringify(result).slice(0, 300);
+      el.append(output);
+    }
+
     host.append(el);
   });
 }

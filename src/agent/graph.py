@@ -9,7 +9,7 @@ import re
 from typing import Any
 
 from dotenv import load_dotenv
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_ollama import ChatOllama
 from langgraph.graph import END, START, StateGraph
 
@@ -51,6 +51,8 @@ GRAPH_SERVICES = {
     "Online Security",
 }
 
+CONTRACT_NAMES = ("Month-to-month", "One year", "Two year")
+
 
 # ============================================================
 # PROMPTS
@@ -59,101 +61,45 @@ GRAPH_SERVICES = {
 
 
 DECISION_SYSTEM_PROMPT = """
-You are the decision planner for RetainIQ.
+You are the decision planner for RetainIQ. Choose exactly ONE next
+action from the user's request, the customer record and the previous
+tool results. Return ONLY one JSON object:
+{"action": "final", "reason": "why this action now", "tool_input": {}}
 
-Your task is to select exactly ONE next action based on the user's
-request, available customer data, and previous tool results.
+Actions and tool_input:
+- ml_prediction: predict churn for the stored customer record.
+  tool_input: {}
+- vector_search: retrieve retention policies and service guidelines.
+  tool_input: {"query": "short search query", "top_k": 3}
+- graph_query: retrieve offers connected to a risk level, service or
+  contract. tool_input: {"risk_level": "High"} or
+  {"contract": "Month-to-month"} or {"service": "Technical Support"}.
+- ask_user: ask for essential information that is missing.
+  tool_input: {"question": "the question to ask"}
+- final: answer from the evidence already collected.
 
-Return ONLY valid JSON using this structure:
+Rules:
+1. Read the request and the previous results first.
+2. Run ml_prediction only with a complete customer record. A risk level
+   for graph_query comes only from a successful ml_prediction.
+3. Use vector_search for policy, guideline and communication questions.
+4. For a stored customer, run ml_prediction first. Then graph_query
+   uses the predicted risk level; the stored contract and services
+   check eligibility.
+5. Ask the user only when information is essential and still missing.
+6. A greeting or a request unrelated to churn or retention needs no
+   tool: choose final.
+7. Never repeat the same tool call with the same input. A different
+   input is allowed.
+8. Choose final when the evidence is sufficient or no safe call remains.
+9. Never invent customer data, risk levels, offers or policies. The
+   code writes the facts; you choose the action and give a real reason.
+"""
 
-{
-  "action": "ml_prediction",
-  "reason": "The actual reason for selecting this action.",
-  "tool_input": {}
-}
-
-Available actions:
-- ml_prediction: Predict churn using all 19 required customer fields.
-- vector_search: Retrieve retention policies and service guidelines.
-- graph_query: Retrieve offers associated with a risk segment, service, or contract.
-- ask_user: Request essential missing information.
-- final: Finish the workflow.
-
-DECISION RULES:
-
-1. General decision process:
-   - Read the user's actual request carefully.
-   - Inspect customer_data, attempted_tools, successful_tools,
-     failed_tools, previous_tool_results, and previous_errors.
-   - Select only an action that provides useful additional evidence.
-   - Never select an action just because it is available.
-
-2. ML prediction:
-   - Use when churn prediction or customer risk analysis is requested.
-   - Requires all 19 required customer fields.
-   - Never invent, estimate, or assume missing customer fields.
-   - If required fields are missing, use ask_user only when
-     churn prediction is essential to fulfilling the request.
-   - Do not run ML for general retention policy questions.
-
-3. Vector search:
-   - Use for retention policies, service guidelines,
-     retention recommendations, and general churn reduction guidance.
-   - Does not require customer data or an ML prediction.
-   - If vector_search was already attempted, never call it again.
-   - A successful vector search is normally sufficient for
-     general policy and guideline requests.
-   - After successful retrieval for a general policy request,
-     choose final unless another explicitly requested task
-     requires additional evidence.
-
-4. Graph query:
-   - Use ONLY when at least one valid graph input is grounded
-     in available information:
-       a. risk_level from a successful ML prediction.
-       b. service explicitly provided by the user or customer data.
-       c. contract explicitly provided by the user or customer data.
-   - Never invent a risk level, service, or contract.
-   - Never propose graph_query based only on a general request
-     about retention policies or churn reduction.
-   - If graph_query was already attempted, never call it again.
-   - Prefer risk_level from a successful ML prediction when available.
-   - Do not claim graph results confirm real-world commercial
-     availability or individual customer eligibility.
-
-5. Ask user:
-   - Request missing information only when it is essential
-     for the requested operation.
-   - Do not request customer fields for general vector searches.
-   - Ask only for the information actually needed.
-
-6. Final:
-   - Choose final when the user's request has been sufficiently
-     addressed by the available evidence.
-   - Choose final when all useful actions have already been attempted.
-   - Choose final when no remaining action has sufficient grounded input.
-   - A successful vector search can be sufficient for general
-     retention policy questions.
-   - Do not call additional tools without a clear reason.
-   - If the maximum iteration limit is reached, stop and summarize
-     the available findings and unresolved points.
-
-7. Tool execution and evidence:
-   - Never repeat an attempted tool, whether it succeeded or failed.
-   - Never treat a failed tool result as successful.
-   - Read previous tool outputs before deciding the next action.
-   - Never invent customer data, risk levels, offers, or policies.
-   - Base every decision on the available evidence.
-   - If a tool fails, consider another useful action only if
-     its required inputs are available.
-
-8. Response format:
-   - Return exactly one action as valid JSON.
-   - The reason must explain the actual decision in this iteration.
-   - Never use placeholder reasons such as "A short explanation."
-   - Keep the reason concise and specific.
-   - Use an empty object for tool_input when no input is required.
-   - Do not include Markdown, comments, or text outside the JSON.
+SUMMARY_SYSTEM_PROMPT = """
+Add one short explanation, in one to three plain sentences, using only
+the verified facts in the message. Do not repeat the facts as a list and
+do not add numbers, risk levels, offers, discounts or approvals.
 """
 
 
@@ -177,14 +123,9 @@ def extract_json_object(content: str) -> str | None:
     if not isinstance(content, str) or not content.strip():
         return None
 
-    content = re.sub(
-        r"```(?:json)?|```",
-        "",
-        content.strip(),
-        flags=re.IGNORECASE,
-    )
-
+    content = re.sub(r"```(?:json)?|```", "", content.strip(), flags=re.I)
     start = content.find("{")
+
     if start == -1:
         return None
 
@@ -197,23 +138,15 @@ def extract_json_object(content: str) -> str | None:
 
         if escaped:
             escaped = False
-            continue
-
-        if char == "\\":
+        elif char == "\\":
             escaped = True
-            continue
-
-        if char == '"':
+        elif char == '"':
             in_string = not in_string
-            continue
-
-        if in_string:
-            continue
-
-        if char == "{":
+        elif not in_string and char == "{":
             depth += 1
-        elif char == "}":
+        elif not in_string and char == "}":
             depth -= 1
+
             if depth == 0:
                 return content[start:index + 1]
 
@@ -391,50 +324,45 @@ def get_missing_ml_fields(
 
 
 
+def is_policy_question(user_query: str) -> bool:
+    if not isinstance(user_query, str):
+        return False
+
+    query = user_query.lower()
+
+    return any(
+        term in query
+        for term in (
+            "policy",
+            "policies",
+            "guideline",
+            "guidelines",
+            "guidance",
+            "how should",
+            "how do i",
+            "how can i",
+            "best practice",
+            "communicate",
+            "communication",
+        )
+    )
+
+
 def is_churn_analysis_request(user_query: str) -> bool:
     if not isinstance(user_query, str):
         return False
 
-    query = user_query.lower().strip()
-
-    keywords = (
-        "churn prediction",
-        "predict churn",
-        "predicting churn",
-        "churn analysis",
-        "analyze churn",
-        "analyse churn",
-        "churn probability",
-        "churn risk",
-        "risk level",
-        "risk assessment",
-        "customer risk",
-        "analyze this customer",
-        "analyse this customer",
-    )
-
-    if any(keyword in query for keyword in keywords):
-        return True
-
-    prediction_terms = (
-        "predict",
-        "prediction",
-        "forecast",
-        "estimate",
-    )
+    query = user_query.lower()
 
     churn_terms = (
         "churn",
-        "customer attrition",
-        "customer leaving",
-        "customer cancellation",
+        "attrition",
+        "risk of leaving",
+        "about to leave",
+        "likely to cancel",
     )
 
-    return (
-        any(term in query for term in prediction_terms)
-        and any(term in query for term in churn_terms)
-    )
-
+    return any(term in query for term in churn_terms) and not is_policy_question(query)
 
 
 def is_retention_request(user_query: str) -> bool:
@@ -450,21 +378,67 @@ def is_retention_request(user_query: str) -> bool:
         "guideline",
         "guidelines",
         "recommend",
-        "recommendation",
         "reduce churn",
         "prevent churn",
+        "discount",
+        "qualify",
+        "communication",
+        "email",
+        "message",
+        "strategy",
     )
 
     return any(keyword in query for keyword in keywords)
 
 
+def is_off_topic(user_query: str) -> bool:
+    """A greeting or unrelated request needs no churn or retention tool."""
+
+    if not isinstance(user_query, str):
+        return True
+
+    query = user_query.lower()
+
+    return not (
+        is_retention_request(query)
+        or is_churn_analysis_request(query)
+        or "customer" in query
+    )
+
+
+def needs_customer_data(user_query: str) -> bool:
+    """True when an answer depends on a customer record."""
+
+    if not isinstance(user_query, str) or is_policy_question(user_query):
+        return False
+
+    query = user_query.lower()
+
+    return (
+        is_churn_analysis_request(query)
+        or is_retention_request(query)
+        or "customer" in query
+    )
+
+
+def contracts_in_query(user_query: str) -> list[str]:
+    """Only an explicit contract name counts; 'monthly bill' is not one."""
+
+    if not isinstance(user_query, str):
+        return []
+
+    query = user_query.lower()
+
+    return [name for name in CONTRACT_NAMES if name.lower() in query]
+
+
 def build_vector_query(
     customer_data: dict[str, Any],
     user_query: str,
+    risk_level: str | None = None,
 ) -> str:
     parts = []
 
-    risk_level = customer_data.get("risk_level")
     contract = customer_data.get("Contract")
     internet_service = customer_data.get("InternetService")
 
@@ -506,19 +480,16 @@ def build_graph_input(
     if not isinstance(user_query, str):
         user_query = ""
 
-    ml_prediction = get_successful_ml_prediction(tool_results)
+    # Only an explicit contract name in the request, or the stored
+    # customer contract, is grounded. "Monthly charges" is not a contract.
+    named_contracts = contracts_in_query(user_query)
+    contract = (
+        named_contracts[0]
+        if named_contracts
+        else customer_data.get("Contract")
+    )
 
-    # Risk level must originate from a successful ML prediction.
-    if ml_prediction:
-        risk_level = ml_prediction.get("risk_level")
-        if risk_level:
-            return {"risk_level": risk_level}
-
-    contract = proposed_input.get("contract") or customer_data.get("Contract")
-
-    if isinstance(contract, str):
-        contract = contract.strip()
-    else:
+    if not isinstance(contract, str):
         contract = None
 
     service = proposed_input.get("service")
@@ -531,11 +502,22 @@ def build_graph_input(
     if service not in GRAPH_SERVICES:
         service = None
 
-    if service and service.lower() not in user_query.lower():
-        if service not in customer_data.values():
-            service = None
+    if service and (
+        service.lower() not in user_query.lower()
+        and service not in customer_data.values()
+    ):
+        service = None
 
-    # Preserve both values when both are grounded.
+    ml_prediction = get_successful_ml_prediction(tool_results)
+
+    if ml_prediction and ml_prediction.get("risk_level"):
+        graph_input = {"risk_level": ml_prediction["risk_level"]}
+
+        if contract:
+            graph_input["contract"] = contract
+
+        return graph_input
+
     graph_input = {}
 
     if contract:
@@ -548,13 +530,67 @@ def build_graph_input(
 
 
 # ============================================================
-# FALLBACK ACTION PLANNER
+# CALL FINGERPRINTS
 # ============================================================
 
+def call_key(action: str, tool_input: dict[str, Any]) -> tuple:
+    """A small fingerprint of one tool call, used to spot a repeat."""
+
+    if action == "ml_prediction":
+        return ("ml_prediction",)
+
+    if action == "vector_search":
+        return (
+            "vector_search",
+            str(tool_input.get("query", "")).strip().lower(),
+            tool_input.get("top_k", DEFAULT_TOP_K),
+        )
+
+    if action == "graph_query":
+        return (
+            "graph_query",
+            tool_input.get("risk_level"),
+            tool_input.get("service"),
+            tool_input.get("contract"),
+            tuple(tool_input.get("contracts") or ()),
+        )
+
+    return (action, json.dumps(tool_input, sort_keys=True, default=str))
+
+
+def previous_call_keys(tool_results: list[dict[str, Any]]) -> set[tuple]:
+    keys = set()
+
+    for item in tool_results:
+        if not isinstance(item, dict):
+            continue
+
+        action = item.get("action")
+
+        if action not in TOOL_ACTIONS:
+            continue
+
+        tool_input = item.get("tool_input")
+
+        if not isinstance(tool_input, dict):
+            tool_input = {}
+
+        keys.add(call_key(action, tool_input))
+
+        if not tool_input and action in {"vector_search", "graph_query"}:
+            keys.add((action, "unknown"))
+
+    return keys
+
+
+# ============================================================
+# FALLBACK ACTION PLANNER
+# ============================================================
 
 def choose_fallback_action(
     state: AgentState,
 ) -> tuple[str, str, dict[str, Any]]:
+    """A safe deterministic choice when the LLM is down or unusable."""
 
     customer_data = state.get("customer_data", {})
     user_query = state.get("user_query", "")
@@ -568,78 +604,43 @@ def choose_fallback_action(
 
     attempted = get_attempted_actions(tool_results)
     missing_fields = get_missing_ml_fields(customer_data)
+    prediction = get_successful_ml_prediction(tool_results)
+    risk_level = prediction.get("risk_level") if prediction else None
 
-    churn_requested = is_churn_analysis_request(user_query)
-    retention_requested = is_retention_request(user_query)
+    if is_off_topic(user_query):
+        return ("final", "The request has no churn or retention topic.", {})
 
-    # Prioritize ML for an explicit churn analysis request.
-    if churn_requested and "ml_prediction" not in attempted:
-        if not missing_fields:
-            return (
-                "ml_prediction",
-                "Churn analysis requested and all required customer fields are available.",
-                {"customer_data": customer_data},
-            )
+    if is_churn_analysis_request(user_query) and "ml_prediction" not in attempted:
+        if missing_fields:
+            return ("ask_user", "Churn prediction needs missing fields.", {})
 
         return (
-            "ask_user",
-            "Churn prediction requested but required customer fields are missing.",
-            {},
+            "ml_prediction",
+            "Churn analysis requested and the customer record is complete.",
+            {"customer_data": customer_data},
         )
 
-    # Retrieve retention guidance when explicitly requested.
-    if retention_requested and "vector_search" not in attempted:
+    if "vector_search" not in attempted:
         return (
             "vector_search",
-            "Retrieving relevant retention policies and guidance.",
+            "Retrieving relevant retention guidance.",
             {
-                "query": build_vector_query(customer_data, user_query),
+                "query": build_vector_query(customer_data, user_query, risk_level),
                 "top_k": DEFAULT_TOP_K,
             },
         )
 
-    # A standalone churn prediction does not require additional tools.
-    standalone_churn_prediction = (
-        churn_requested
-        and "ml_prediction" in attempted
-        and not retention_requested
-    )
-
-    if standalone_churn_prediction:
-        return (
-            "final",
-            "The standalone churn prediction is complete. No additional evidence source is required.",
-            {},
-        )
-
-    # Run Graph when grounded customer information is available.
     if "graph_query" not in attempted:
         graph_input = build_graph_input(state)
 
         if graph_input:
             return (
                 "graph_query",
-                "Available customer information supports a Graph query.",
+                "Customer information supports a Graph query.",
                 graph_input,
             )
 
-    # Use Vector as a general supporting evidence source.
-    if "vector_search" not in attempted:
-        return (
-            "vector_search",
-            "Retrieving relevant supporting documents.",
-            {
-                "query": build_vector_query(customer_data, user_query),
-                "top_k": DEFAULT_TOP_K,
-            },
-        )
-
-    return (
-        "final",
-        "No additional safe and useful tool action is available.",
-        {},
-    )
-
+    return ("final", "No safe and useful tool action is available.", {})
 
 
 # ============================================================
@@ -651,6 +652,7 @@ def validate_decision(
     proposed_action: str,
     proposed_input: Any,
 ) -> tuple[str, str, dict[str, Any]]:
+    """Keep the LLM's choice unless one of the safety checks fails."""
 
     customer_data = state.get("customer_data", {})
     user_query = state.get("user_query", "")
@@ -665,105 +667,75 @@ def validate_decision(
     if not isinstance(proposed_input, dict):
         proposed_input = {}
 
-    attempted = get_attempted_actions(tool_results)
     missing_fields = get_missing_ml_fields(customer_data)
+    keys = previous_call_keys(tool_results)
+    prediction = get_successful_ml_prediction(tool_results)
+    risk_level = prediction.get("risk_level") if prediction else None
 
-    # Enforce ML-first for explicit churn analyses with complete data.
-    if (
-        is_churn_analysis_request(user_query)
-        and "ml_prediction" not in attempted
-    ):
-        if missing_fields:
-            return (
-                "ask_user",
-                "Churn prediction requires missing customer fields.",
-                {},
-            )
-
-        return (
-            "ml_prediction",
-            "Churn analysis requires an ML prediction first. Customer data is complete.",
-            {"customer_data": customer_data},
-        )
+    if is_off_topic(user_query):
+        return ("final", "The request has no churn topic.", {})
 
     if proposed_action not in VALID_ACTIONS:
         action, reason, tool_input = choose_fallback_action(state)
         return action, f"Invalid LLM action. {reason}", tool_input
 
     if proposed_action == "final":
-        action, reason, tool_input = choose_fallback_action(state)
-
-        if action != "final":
-            return (
-                action,
-                f"Final answer was requested, but more evidence is required. {reason}",
-                tool_input,
-            )
-
-        return (
-            "final",
-            "The required evidence sources have been attempted. The LLM determined that the available evidence is sufficient.",
-            {},
-        )
+        if not tool_results and not is_off_topic(user_query):
+            if missing_fields and needs_customer_data(user_query):
+                return ("ask_user", "Essential customer fields are missing.", {})
+            action, reason, tool_input = choose_fallback_action(state)
+            return action, f"No evidence yet. {reason}", tool_input
+        return ("final", "The LLM decided that the evidence is sufficient.", {})
 
     if proposed_action == "ask_user":
-        if is_churn_analysis_request(user_query) and missing_fields:
-            return (
-                "ask_user",
-                "Churn prediction requires missing customer fields.",
-                {},
-            )
+        question = proposed_input.get("question")
+        question = question.strip() if isinstance(question, str) else ""
 
-        action, reason, tool_input = choose_fallback_action(state)
+        if tool_results or not needs_customer_data(user_query):
+            action, reason, tool_input = choose_fallback_action(state)
+            return action, f"No question is needed. {reason}", tool_input
 
-        return (
-            action,
-            f"User information is not required for the available actions. {reason}",
-            tool_input,
-        )
+        if not missing_fields and not question:
+            action, reason, tool_input = choose_fallback_action(state)
+            return action, f"The customer record is complete. {reason}", tool_input
 
-    if proposed_action in attempted:
-        action, reason, tool_input = choose_fallback_action(state)
-        return action, f"{proposed_action} was already attempted. {reason}", tool_input
+        tool_input = {"question": question} if question else {}
+
+        return ("ask_user", "The LLM asked for essential information.", tool_input)
 
     if proposed_action == "ml_prediction":
         if missing_fields:
-            if is_churn_analysis_request(user_query):
-                return (
-                    "ask_user",
-                    "Cannot run ML because required customer fields are missing.",
-                    {},
-                )
+            return ("ask_user", "ML needs missing customer fields.", {})
 
+        tool_input = {"customer_data": customer_data}
+
+        if call_key("ml_prediction", tool_input) in keys:
             action, reason, tool_input = choose_fallback_action(state)
-            return action, f"ML input is incomplete. {reason}", tool_input
+            return action, f"ML already ran for this customer. {reason}", tool_input
 
-        return (
-            "ml_prediction",
-            "LLM selected ML prediction and all required fields are available.",
-            {"customer_data": customer_data},
-        )
+        return ("ml_prediction", "LLM selected ML prediction.", tool_input)
 
     if proposed_action == "vector_search":
         query = proposed_input.get("query")
 
         if not isinstance(query, str) or not query.strip():
-            query = build_vector_query(customer_data, user_query)
+            query = build_vector_query(customer_data, user_query, risk_level)
 
         top_k = proposed_input.get("top_k", DEFAULT_TOP_K)
 
         try:
-            top_k = int(top_k)
-        except (TypeError, ValueError):
+            top_k = int(float(top_k))
+        except (TypeError, ValueError, OverflowError):
             top_k = DEFAULT_TOP_K
 
         top_k = max(1, min(top_k, MAX_TOP_K))
+        tool_input = {"query": query.strip(), "top_k": top_k}
 
-        return (
-            "vector_search",
-            "LLM selected semantic retrieval.",
-            {"query": query.strip(), "top_k": top_k},
-        )
+        if call_key("vector_search", tool_input) in keys:
+            action, reason, tool_input = choose_fallback_action(state)
+            return action, f"This vector search already ran. {reason}", tool_input
+
+        return ("vector_search", "LLM selected semantic retrieval.", tool_input)
 
     if proposed_action == "graph_query":
         graph_input = build_graph_input(state, proposed_input)
@@ -776,11 +748,11 @@ def validate_decision(
                 tool_input,
             )
 
-        return (
-            "graph_query",
-            "LLM selected Graph retrieval and its input was validated.",
-            graph_input,
-        )
+        if call_key("graph_query", graph_input) in keys:
+            action, reason, tool_input = choose_fallback_action(state)
+            return action, f"This graph query already ran. {reason}", tool_input
+
+        return ("graph_query", "LLM selected Graph retrieval.", graph_input)
 
     action, reason, tool_input = choose_fallback_action(state)
     return action, reason, tool_input
@@ -832,9 +804,15 @@ def decision_node(state: AgentState) -> dict[str, Any]:
     llm_proposal = {}
     llm_error = None
 
+    history = state.get("messages", [])
+
+    if not isinstance(history, list):
+        history = []
+
     try:
         response = get_llm().invoke([
             SystemMessage(content=DECISION_SYSTEM_PROMPT),
+            *history,
             HumanMessage(
                 content=(
                     "Current agent state:\n"
@@ -899,6 +877,7 @@ def decision_node(state: AgentState) -> dict[str, Any]:
     log = {
         "iteration": iteration,
         "node": "decision",
+        "action": action,
         "llm_proposed_action": proposed_action or None,
         "llm_reason": proposed_reason or None,
         "selected_action": action,
@@ -915,6 +894,14 @@ def decision_node(state: AgentState) -> dict[str, Any]:
         "selected_action": action,
         "tool_input": tool_input,
         "logs": [log],
+        "messages": [
+            AIMessage(
+                content=json.dumps(
+                    {"action": action, "reason": reason},
+                    ensure_ascii=False,
+                )
+            )
+        ],
     }
 
 
@@ -949,12 +936,18 @@ def tool_node(state: AgentState) -> dict[str, Any]:
             )
 
         else:
-            result = execute_tool(
-                action="graph_query",
-                risk_level=tool_input.get("risk_level"),
-                service=tool_input.get("service"),
-                contract=tool_input.get("contract"),
-            )
+            arguments = {
+                "action": "graph_query",
+                "risk_level": tool_input.get("risk_level"),
+                "service": tool_input.get("service"),
+                "contract": tool_input.get("contract"),
+                "customer_data": customer_data,
+            }
+
+            if tool_input.get("contracts"):
+                arguments["contracts"] = tool_input["contracts"]
+
+            result = execute_tool(**arguments)
 
         if not isinstance(result, dict):
             result = {
@@ -966,6 +959,7 @@ def tool_node(state: AgentState) -> dict[str, Any]:
         record = {
             "iteration": iteration,
             "action": action,
+            "tool_input": tool_input,
             "result": result,
         }
 
@@ -991,6 +985,13 @@ def tool_node(state: AgentState) -> dict[str, Any]:
             "customer_data": customer_data,
             "tool_results": [record],
             "iteration": iteration + 1,
+            "messages": [
+                HumanMessage(
+                    content=json.dumps(
+                        result, ensure_ascii=False, default=str
+                    )
+                )
+            ],
             "logs": [{
                 "iteration": iteration,
                 "node": "tool",
@@ -1026,10 +1027,18 @@ def tool_node(state: AgentState) -> dict[str, Any]:
             "tool_results": [{
                 "iteration": iteration,
                 "action": action,
+                "tool_input": tool_input,
                 "result": failure_result,
             }],
             "errors": [error],
             "iteration": iteration + 1,
+            "messages": [
+                HumanMessage(
+                    content=json.dumps(
+                        failure_result, ensure_ascii=False, default=str
+                    )
+                )
+            ],
             "logs": [{
                 "iteration": iteration,
                 "node": "tool",
@@ -1040,32 +1049,6 @@ def tool_node(state: AgentState) -> dict[str, Any]:
             }],
         }
 
-
-# ============================================================
-# FINAL EVIDENCE
-# ============================================================
-
-def build_final_evidence(state: AgentState) -> str:
-    evidence = {
-        "user_query": state.get("user_query", ""),
-        "customer_data": state.get("customer_data", {}),
-        "tool_results": state.get("tool_results", []),
-        "errors": state.get("errors", []),
-        "iterations_used": state.get("iteration", 0),
-        "maximum_iterations": MAX_ITERATIONS,
-    }
-
-    return json.dumps(
-        evidence,
-        ensure_ascii=False,
-        indent=2,
-        default=str,
-    )
-
-
-# ============================================================
-# FINAL RESPONSE HELPERS
-# ============================================================
 
 def _format_probability(value: Any) -> str:
     try:
@@ -1082,7 +1065,7 @@ def _format_probability(value: Any) -> str:
 
 def _get_graph_offers(
     tool_results: list[dict[str, Any]],
-) -> list[Any]:
+) -> list[dict[str, Any]]:
     offers = []
 
     for item in tool_results:
@@ -1097,7 +1080,20 @@ def _get_graph_offers(
         values = payload.get("offers", [])
 
         if isinstance(values, list):
-            offers.extend(values)
+            for value in values:
+                if isinstance(value, dict) and value.get("name"):
+                    offers.append(value)
+
+        related = payload.get("results", [])
+
+        if isinstance(related, list):
+            for value in related:
+                if isinstance(value, dict) and value.get("offer"):
+                    offers.append({
+                        "name": value["offer"],
+                        "description": value.get("description"),
+                        "source": value.get("source"),
+                    })
 
     return offers
 
@@ -1128,12 +1124,9 @@ def _get_vector_documents(
     return documents
 
 
-# ============================================================
-# DETERMINISTIC FINAL ANSWER
-# ============================================================
-
-
 def build_fallback_final_answer(state: AgentState) -> str:
+    """Write the facts from the tool results, without an LLM."""
+
     customer_data = state.get("customer_data", {})
     tool_results = state.get("tool_results", [])
     user_query = state.get("user_query", "")
@@ -1147,140 +1140,72 @@ def build_fallback_final_answer(state: AgentState) -> str:
     if not isinstance(user_query, str):
         user_query = ""
 
-    lines = ["RetainIQ - Customer Retention Analysis"]
-
     attempted = get_attempted_actions(tool_results)
+
+    if not attempted:
+        return (
+            "RetainIQ can predict customer churn, retrieve retention "
+            "policies, and look up retention offers. Load a customer and "
+            "ask a question about a customer or a policy."
+        )
+
+    lines = ["RetainIQ - Customer Retention Analysis"]
     ml_prediction = get_successful_ml_prediction(tool_results)
     offers = _get_graph_offers(tool_results)
     documents = _get_vector_documents(tool_results)
 
-    # --------------------------------------------------------
-    # 1. CHURN ASSESSMENT
-    # Show only when ML was requested or attempted.
-    # --------------------------------------------------------
-
-    ml_was_requested = (
-        is_churn_analysis_request(user_query)
-        or "ml_prediction" in attempted
-    )
-
-    if ml_was_requested:
+    if is_churn_analysis_request(user_query) or "ml_prediction" in attempted:
         lines.extend(["", "Churn Assessment:"])
 
         if ml_prediction:
-            prediction = ml_prediction.get("prediction")
-            probability = ml_prediction.get("churn_probability")
-            risk_level = ml_prediction.get("risk_level")
-
-            if prediction is not None:
-                lines.append(f"- Prediction: {prediction}")
-
-            if probability is not None:
-                lines.append(
-                    f"- Churn probability: "
-                    f"{_format_probability(probability)}"
-                )
-
-            if risk_level:
-                lines.append(f"- Risk level: {risk_level}")
-
+            lines.append(f"- Prediction: {ml_prediction.get('prediction')}")
+            lines.append(
+                "- Churn probability: "
+                f"{_format_probability(ml_prediction.get('churn_probability'))} "
+                f"({ml_prediction.get('churn_probability')})"
+            )
+            lines.append(f"- Risk level: {ml_prediction.get('risk_level')}")
             lines.extend([
                 "",
                 "Interpretation:",
                 "- The ML probability is an estimate, not a guarantee.",
-                "- Customer attributes are observations, not proven causes of churn.",
             ])
-
         else:
-            lines.append(
-                "- No successful ML prediction is available."
-            )
+            lines.append("- No churn prediction was run.")
 
-    # --------------------------------------------------------
-    # 2. OBSERVED CUSTOMER ATTRIBUTES
-    # Show only when customer-specific analysis was performed.
-    # --------------------------------------------------------
+            for item in tool_results:
+                if (
+                    isinstance(item, dict)
+                    and item.get("action") == "ml_prediction"
+                    and not is_tool_result_successful(item)
+                ):
+                    payload = get_tool_payload(item)
+                    invalid = payload.get("invalid_fields") or []
 
-    show_customer_context = (
-        ml_prediction is not None
-        or "graph_query" in attempted
-    )
-
-    if show_customer_context:
-        observed = []
-
-        for field, label in (
-            ("gender", "Gender"),
-            ("SeniorCitizen", "Senior citizen indicator"),
-            ("Partner", "Partner"),
-            ("Dependents", "Dependents"),
-            ("Contract", "Contract"),
-            ("tenure", "Tenure (months)"),
-            ("InternetService", "Internet service"),
-            ("PaymentMethod", "Payment method"),
-            ("MonthlyCharges", "Monthly charges"),
-            ("PhoneService", "Phone service"),
-        ):
-            if (
-                field in customer_data
-                and customer_data[field] is not None
-            ):
-                observed.append(
-                    f"{label}: {customer_data[field]}"
-                )
-
-        if observed:
-            lines.extend([
-                "",
-                "Observed Customer Attributes:",
-                *[f"- {value}" for value in observed],
-            ])
-
-    # --------------------------------------------------------
-    # 3. GRAPH FINDINGS
-    # Show only when Graph was actually attempted.
-    # --------------------------------------------------------
-
-    if "graph_query" in attempted:
-        lines.extend(["", "Graph Findings:"])
-
-        if offers:
-            lines.append(
-                "The following offers are listed in the "
-                "Neo4j demonstration graph:"
-            )
-
-            for offer in offers[:5]:
-                if isinstance(offer, dict):
-                    name = offer.get("name")
-
-                    if name:
-                        lines.append(f"- {name}")
-
-                    description = offer.get("description")
-
-                    if description:
+                    if invalid:
                         lines.append(
-                            f"  Description: {description}"
+                            "- Invalid fields: " + ", ".join(invalid)
                         )
-                else:
-                    lines.append(f"- {offer}")
 
-            lines.append(
-                "Important: These are demonstration records. "
-                "Their presence does not confirm commercial "
-                "availability or this customer's individual eligibility."
-            )
+    if offers:
+        lines.extend(["", "Offers returned by the graph:"])
 
-        else:
-            lines.append(
-                "- No offers were successfully retrieved from the Graph."
-            )
+        for offer in offers[:6]:
+            line = f"- {offer.get('name')}"
 
-    # --------------------------------------------------------
-    # 4. VECTOR SEARCH FINDINGS
-    # Show only when Vector Search was actually attempted.
-    # --------------------------------------------------------
+            if offer.get("source"):
+                line += f" (source: {offer['source']})"
+
+            if offer.get("description"):
+                line += f": {offer['description']}"
+
+            lines.append(line)
+    elif "graph_query" in attempted:
+        lines.extend([
+            "",
+            "Offers returned by the graph:",
+            "- No offers were returned by the graph.",
+        ])
 
     if "vector_search" in attempted:
         lines.extend(["", "Retrieved Retention Guidance:"])
@@ -1293,8 +1218,6 @@ def build_fallback_final_answer(state: AgentState) -> str:
                     or document.get("text")
                 )
 
-                source = document.get("source")
-
                 if content:
                     text = str(content).strip()
 
@@ -1303,34 +1226,10 @@ def build_fallback_final_answer(state: AgentState) -> str:
 
                     lines.append(f"- {text}")
 
-                if source:
-                    lines.append(f"  Source: {source}")
-
+                if document.get("source"):
+                    lines.append(f"  Source: {document['source']}")
         else:
-            lines.append(
-                "- No supporting retention documents were retrieved."
-            )
-
-    # --------------------------------------------------------
-    # 5. EVIDENCE-BASED NEXT STEPS
-    # Only show for customer-specific analysis or Graph offers.
-    # --------------------------------------------------------
-
-    if ml_prediction or offers:
-        lines.extend([
-            "",
-            "Evidence-Based Next Steps:",
-            "- Review the customer's current contract.",
-            "- Review the available internet and support services.",
-            "- Check actual business eligibility before offering any incentive.",
-            "- Use clear, personalized communication based on verified information.",
-            "",
-            "These are suggested review actions, not actions already performed.",
-        ])
-
-    # --------------------------------------------------------
-    # 6. FAILURES AND EXECUTION LIMITATIONS
-    # --------------------------------------------------------
+            lines.append("- No supporting retention documents were retrieved.")
 
     failed = get_failed_actions(tool_results)
 
@@ -1351,13 +1250,113 @@ def build_fallback_final_answer(state: AgentState) -> str:
         ])
 
     if state.get("iteration", 0) >= MAX_ITERATIONS:
+        found = sorted(get_successful_actions(tool_results))
+        not_run = sorted(TOOL_ACTIONS - attempted)
+
         lines.extend([
             "",
-            "The maximum tool iteration limit was reached. "
-            "Some additional analysis may remain unresolved.",
+            "Iteration limit reached:",
+            "- Found: " + (", ".join(found) or "no successful tool evidence"),
+            "- Failed or unavailable: " + (", ".join(sorted(failed)) or "none"),
+            "- Tools not run: " + (", ".join(not_run) or "none"),
         ])
 
     return "\n".join(lines)
+
+
+def should_summarize(state: AgentState) -> bool:
+    tool_results = state.get("tool_results", [])
+
+    if state.get("iteration", 0) >= MAX_ITERATIONS:
+        return False
+
+    if not get_successful_actions(tool_results):
+        return False
+
+    return not any(
+        isinstance(item, dict)
+        and item.get("action") == "ml_prediction"
+        and not is_tool_result_successful(item)
+        for item in tool_results
+    )
+
+
+def summary_problem(
+    text: str,
+    facts: str,
+    prediction: dict[str, Any] | None,
+) -> str | None:
+    """Return why an LLM explanation is not grounded, or None."""
+
+    if not isinstance(text, str) or not text.strip():
+        return "it is empty"
+
+    text = text.strip().strip('"').strip()
+
+    if text[:1] in {"{", "["}:
+        return "it is not a sentence"
+
+    number_pattern = re.compile(r"-?\d+(?:\.\d+)?%?")
+    numbers = [
+        float(value.rstrip("%"))
+        for value in number_pattern.findall(facts)
+    ]
+    known = set(numbers)
+
+    for value in numbers:
+        if 0 <= value <= 1:
+            known.add(value * 100)
+        elif 0 <= value <= 100:
+            known.add(value / 100)
+
+    for value in number_pattern.findall(text):
+        if float(value.rstrip("%")) not in known:
+            return "a number is not in the facts"
+
+    risk = (
+        str(prediction.get("risk_level", "")).lower()
+        if prediction
+        else ""
+    )
+    risk_pattern = re.compile(
+        r"\b(high|medium|low)(?:[\s-]+\w+){0,2}[\s-]+risk\b"
+        r"|\brisk(?: level)?(?: is|:)?\s+(high|medium|low)\b"
+        r"|\b(high|medium|low)[\s-]+churn\b",
+        re.IGNORECASE,
+    )
+
+    for match in risk_pattern.finditer(text):
+        claimed = (
+            match.group(1) or match.group(2) or match.group(3)
+        ).lower()
+
+        if not risk or claimed != risk:
+            return "the risk level does not match the prediction"
+
+    if not prediction and re.search(
+        r"\b(at risk|risk of churn|likely to churn|unlikely to churn)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return "a churn risk is stated but no prediction ran"
+
+    offer_pattern = re.compile(
+        r"(?i:\boffers?\s+(?:the\s+|a\s+|an\s+)?)"
+        r"([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*){0,3})"
+    )
+
+    for name in offer_pattern.findall(text):
+        if name.lower() not in facts.lower():
+            return "an offer name was not returned"
+
+    if re.search(
+        r"\b(discount\w*|free|guarantee\w*|approv\w*)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return "it promises a discount, free item, guarantee or approval"
+
+    return None
 
 
 # ============================================================
@@ -1365,32 +1364,69 @@ def build_fallback_final_answer(state: AgentState) -> str:
 # ============================================================
 
 def final_node(state: AgentState) -> dict[str, Any]:
-    """
-    Produce the final answer deterministically.
-
-    The final answer is built directly from tool outputs and
-    customer data. The LLM is deliberately not allowed to rewrite
-    factual evidence, preventing unsupported attributes or offers.
-    """
+    """Write the facts, then optionally add one checked LLM explanation."""
 
     answer = build_fallback_final_answer(state)
-    final_source = "deterministic_evidence"
+    prediction = get_successful_ml_prediction(
+        state.get("tool_results", [])
+    )
+    final_source = "facts"
+    summary = ""
+    llm_error = None
+
+    if should_summarize(state):
+        try:
+            response = get_llm().invoke([
+                SystemMessage(content=SUMMARY_SYSTEM_PROMPT),
+                HumanMessage(
+                    content=(
+                        f"Question:\n{state.get('user_query', '')}\n\n"
+                        f"Verified facts:\n{answer}"
+                    )
+                ),
+            ])
+            candidate = normalize_response_content(response)
+            problem = summary_problem(candidate, answer, prediction)
+
+            if problem is None:
+                summary = candidate
+                final_source = "facts+summary"
+            elif candidate:
+                print(
+                    f"\nExplanation rejected ({problem}): {candidate}",
+                    flush=True,
+                )
+
+        except Exception as exc:
+            llm_error = str(exc)
+
+    if summary:
+        answer += (
+            "\n\nModel explanation (AI-generated; the facts above are "
+            "authoritative):\n" + summary
+        )
 
     print("\n========== FINAL RESPONSE ==========", flush=True)
     print(f"Response source: {final_source}", flush=True)
     print(answer, flush=True)
     print("====================================\n", flush=True)
 
+    log = {
+        "iteration": state.get("iteration", 0),
+        "node": "final",
+        "action": "final",
+        "status": "success",
+        "response_source": final_source,
+        "summary_kept": bool(summary),
+        "evidence_items": len(state.get("tool_results", [])),
+    }
+
+    if llm_error:
+        log["llm_error"] = llm_error
+
     return {
         "final_answer": answer,
-        "logs": [{
-            "iteration": state.get("iteration", 0),
-            "node": "final",
-            "action": "final",
-            "status": "success",
-            "response_source": final_source,
-            "evidence_items": len(state.get("tool_results", [])),
-        }],
+        "logs": [log],
     }
 
 
@@ -1403,11 +1439,21 @@ def ask_user_node(state: AgentState) -> dict[str, Any]:
         state.get("customer_data", {})
     )
 
-    if missing_fields:
+    tool_input = state.get("tool_input", {})
+    question = ""
+
+    if isinstance(tool_input, dict):
+        question = tool_input.get("question", "")
+
+    if isinstance(question, str) and question.strip():
+        answer = question.strip()
+    elif missing_fields:
         answer = (
             "I need the following customer information "
             "to complete the churn prediction:\n"
             + "\n".join(f"- {field}" for field in missing_fields)
+            + "\n\nLoad the record in the Customer 360 page, or with "
+            "/sample or /customer in the CLI."
         )
     else:
         answer = (
@@ -1513,7 +1559,7 @@ def run_agent(
         "user_query": user_query.strip(),
         "customer_data": customer_data.copy(),
         "iteration": 0,
-        "messages": [],
+        "messages": [HumanMessage(content=user_query.strip())],
         "selected_action": "final",
         "tool_input": {},
         "tool_results": [],
@@ -1523,63 +1569,3 @@ def run_agent(
     }
 
     return agent.invoke(initial_state)
-
-
-# ============================================================
-# MAIN
-# ============================================================
-
-if __name__ == "__main__":
-    customer = {
-        "gender": "Male",
-        "SeniorCitizen": 0,
-        "Partner": "Yes",
-        "Dependents": "No",
-        "tenure": 1,
-        "PhoneService": "Yes",
-        "MultipleLines": "No",
-        "InternetService": "DSL",
-        "OnlineSecurity": "No",
-        "OnlineBackup": "Yes",
-        "DeviceProtection": "No",
-        "TechSupport": "No",
-        "StreamingTV": "No",
-        "StreamingMovies": "No",
-        "Contract": "Month-to-month",
-        "PaperlessBilling": "Yes",
-        "PaymentMethod": "Electronic check",
-        "MonthlyCharges": 29.85,
-        "TotalCharges": 29.85,
-    }
-
-    result = run_agent(
-        user_query=(
-            "Analyze this customer churn risk, explain the "
-            "available evidence, and recommend an appropriate "
-            "retention strategy."
-        ),
-        customer_data=customer,
-    )
-
-    print("\n========== FINAL ANSWER ==========")
-    print(result.get("final_answer", ""))
-
-    print("\n========== ITERATION LOG ==========")
-
-    for log in result.get("logs", []):
-        print(
-            json.dumps(
-                log,
-                ensure_ascii=False,
-                indent=2,
-                default=str,
-            )
-        )
-
-    print("\n========== ERRORS ==========")
-
-    for error in result.get("errors", []):
-        print(f"- {error}")
-
-    if not result.get("errors"):
-        print("No execution errors.")

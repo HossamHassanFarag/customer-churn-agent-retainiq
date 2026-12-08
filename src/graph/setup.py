@@ -90,6 +90,25 @@ def create_database():
                 """
             )
 
+            # Conditions that make an offer ineligible
+            session.run(
+                """
+                CREATE
+                    (no_internet:Condition {
+                        field: "InternetService",
+                        value: "No"
+                    }),
+                    (has_support:Condition {
+                        field: "TechSupport",
+                        value: "Yes"
+                    }),
+                    (has_security:Condition {
+                        field: "OnlineSecurity",
+                        value: "Yes"
+                    })
+                """
+            )
+
             # Retention offers
             session.run(
                 """
@@ -191,20 +210,42 @@ def create_database():
                 """
             )
 
-            # Contract -> related offer
+            # Eligibility rules for the offers
             session.run(
                 """
                 MATCH
+                    (contract_offer:Offer {
+                        name: "Contract Upgrade Incentive"
+                    }),
                     (month:Contract {
                         name: "Month-to-month"
                     }),
 
-                    (contract_offer:Offer {
-                        name: "Contract Upgrade Incentive"
+                    (support_offer:Offer {
+                        name: "Technical Support Assistance"
+                    }),
+                    (security_offer:Offer {
+                        name: "Security Service Promotion"
+                    }),
+                    (no_internet:Condition {
+                        field: "InternetService",
+                        value: "No"
+                    }),
+                    (has_support:Condition {
+                        field: "TechSupport",
+                        value: "Yes"
+                    }),
+                    (has_security:Condition {
+                        field: "OnlineSecurity",
+                        value: "Yes"
                     })
 
                 CREATE
-                    (month)-[:ELIGIBLE_FOR]->(contract_offer)
+                    (contract_offer)-[:REQUIRES_CONTRACT]->(month),
+                    (support_offer)-[:NOT_FOR]->(no_internet),
+                    (support_offer)-[:NOT_FOR]->(has_support),
+                    (security_offer)-[:NOT_FOR]->(no_internet),
+                    (security_offer)-[:NOT_FOR]->(has_security)
                 """
             )
 
