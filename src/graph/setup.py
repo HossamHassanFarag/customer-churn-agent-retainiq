@@ -4,30 +4,34 @@ from pathlib import Path
 from dotenv import load_dotenv
 from neo4j import GraphDatabase
 
+from src.graph.offer_data import (
+    CONTRACTS,
+    OFFERS,
+    RISK_SEGMENTS,
+    SERVICES,
+    conditions,
+)
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 
-NEO4J_URI = os.getenv("NEO4J_URI")
-NEO4J_USERNAME = os.getenv("NEO4J_USERNAME")
-NEO4J_PASSWORD = os.getenv("NEO4J_PASSWORD")
-
-
 def get_driver():
-    if not NEO4J_URI:
+    uri = os.getenv("NEO4J_URI")
+    username = os.getenv("NEO4J_USERNAME")
+    password = os.getenv("NEO4J_PASSWORD")
+
+    if not uri:
         raise ValueError("NEO4J_URI is not configured.")
 
-    if not NEO4J_USERNAME:
+    if not username:
         raise ValueError("NEO4J_USERNAME is not configured.")
 
-    if not NEO4J_PASSWORD:
+    if not password:
         raise ValueError("NEO4J_PASSWORD is not configured.")
 
-    return GraphDatabase.driver(
-        NEO4J_URI,
-        auth=(NEO4J_USERNAME, NEO4J_PASSWORD),
-    )
+    return GraphDatabase.driver(uri, auth=(username, password))
 
 
 def create_database():
@@ -38,175 +42,87 @@ def create_database():
         print("Neo4j connection successful.")
 
         with driver.session() as session:
-
-            # Clear existing project graph
             session.run("MATCH (n) DETACH DELETE n")
 
-            # Customer risk segments
-            session.run(
-                """
-                CREATE
-                    (high:CustomerSegment {
-                        name: "High Risk"
-                    }),
-                    (medium:CustomerSegment {
-                        name: "Medium Risk"
-                    }),
-                    (low:CustomerSegment {
-                        name: "Low Risk"
-                    })
-                """
-            )
+            for name in RISK_SEGMENTS:
+                session.run(
+                    "CREATE (:CustomerSegment {name: $name})",
+                    name=name,
+                )
 
-            # Services
-            session.run(
-                """
-                CREATE
-                    (internet:Service {
-                        name: "Internet Service"
-                    }),
-                    (support:Service {
-                        name: "Technical Support"
-                    }),
-                    (security:Service {
-                        name: "Online Security"
-                    })
-                """
-            )
+            for name in SERVICES:
+                session.run(
+                    "CREATE (:Service {name: $name})",
+                    name=name,
+                )
 
-            # Contract types
-            session.run(
-                """
-                CREATE
-                    (month:Contract {
-                        name: "Month-to-month"
-                    }),
-                    (one_year:Contract {
-                        name: "One year"
-                    }),
-                    (two_year:Contract {
-                        name: "Two year"
-                    })
-                """
-            )
+            for name in CONTRACTS:
+                session.run(
+                    "CREATE (:Contract {name: $name})",
+                    name=name,
+                )
 
-            # Retention offers
-            session.run(
-                """
-                CREATE
-                    (contract_offer:Offer {
-                        name: "Contract Upgrade Incentive",
-                        description:
-                        "Encourage customers on month-to-month contracts to move to a longer-term contract."
-                    }),
+            for field, value in conditions():
+                session.run(
+                    """
+                    CREATE (:Condition {field: $field, value: $value})
+                    """,
+                    field=field,
+                    value=value,
+                )
 
-                    (support_offer:Offer {
-                        name: "Technical Support Assistance",
-                        description:
-                        "Provide additional technical support assistance to customers who may be experiencing service difficulties."
-                    }),
+            for name, offer in OFFERS.items():
+                session.run(
+                    "CREATE (:Offer {name: $name, description: $description})",
+                    name=name,
+                    description=offer["description"],
+                )
 
-                    (security_offer:Offer {
-                        name: "Security Service Promotion",
-                        description:
-                        "Promote an online security service as an additional value-added service."
-                    }),
+                for risk in offer["risk_levels"]:
+                    session.run(
+                        """
+                        MATCH (segment:CustomerSegment {name: $risk}),
+                              (offer:Offer {name: $offer})
+                        CREATE (segment)-[:ELIGIBLE_FOR]->(offer)
+                        """,
+                        risk=risk,
+                        offer=name,
+                    )
 
-                    (communication_offer:Offer {
-                        name: "Retention Communication",
-                        description:
-                        "Send personalized retention communication explaining available services and benefits."
-                    })
-                """
-            )
+                for service in offer["services"]:
+                    session.run(
+                        """
+                        MATCH (service:Service {name: $service}),
+                              (offer:Offer {name: $offer})
+                        CREATE (service)-[:RELATED_TO]->(offer)
+                        """,
+                        service=service,
+                        offer=name,
+                    )
 
-            # Risk segment -> eligible offers
-            session.run(
-                """
-                MATCH
-                    (high:CustomerSegment {name: "High Risk"}),
-                    (medium:CustomerSegment {name: "Medium Risk"}),
-                    (low:CustomerSegment {name: "Low Risk"}),
+                if offer["contract"]:
+                    session.run(
+                        """
+                        MATCH (offer:Offer {name: $offer}),
+                              (contract:Contract {name: $contract})
+                        CREATE (offer)-[:REQUIRES_CONTRACT]->(contract)
+                        """,
+                        offer=name,
+                        contract=offer["contract"],
+                    )
 
-                    (contract_offer:Offer {
-                        name: "Contract Upgrade Incentive"
-                    }),
-
-                    (support_offer:Offer {
-                        name: "Technical Support Assistance"
-                    }),
-
-                    (security_offer:Offer {
-                        name: "Security Service Promotion"
-                    }),
-
-                    (communication_offer:Offer {
-                        name: "Retention Communication"
-                    })
-
-                CREATE
-                    (high)-[:ELIGIBLE_FOR]->(contract_offer),
-                    (high)-[:ELIGIBLE_FOR]->(support_offer),
-                    (high)-[:ELIGIBLE_FOR]->(security_offer),
-                    (high)-[:ELIGIBLE_FOR]->(communication_offer),
-
-                    (medium)-[:ELIGIBLE_FOR]->(contract_offer),
-                    (medium)-[:ELIGIBLE_FOR]->(support_offer),
-                    (medium)-[:ELIGIBLE_FOR]->(security_offer),
-                    (medium)-[:ELIGIBLE_FOR]->(communication_offer),
-
-                    (low)-[:ELIGIBLE_FOR]->(communication_offer)
-                """
-            )
-
-            # Service -> related offers
-            session.run(
-                """
-                MATCH
-                    (internet:Service {
-                        name: "Internet Service"
-                    }),
-
-                    (support:Service {
-                        name: "Technical Support"
-                    }),
-
-                    (security:Service {
-                        name: "Online Security"
-                    }),
-
-                    (support_offer:Offer {
-                        name: "Technical Support Assistance"
-                    }),
-
-                    (security_offer:Offer {
-                        name: "Security Service Promotion"
-                    })
-
-                CREATE
-                    (internet)-[:RELATED_TO]->(support_offer),
-                    (internet)-[:RELATED_TO]->(security_offer),
-                    (support)-[:RELATED_TO]->(support_offer),
-                    (security)-[:RELATED_TO]->(security_offer)
-                """
-            )
-
-            # Contract -> related offer
-            session.run(
-                """
-                MATCH
-                    (month:Contract {
-                        name: "Month-to-month"
-                    }),
-
-                    (contract_offer:Offer {
-                        name: "Contract Upgrade Incentive"
-                    })
-
-                CREATE
-                    (month)-[:ELIGIBLE_FOR]->(contract_offer)
-                """
-            )
+                for rule in offer["not_for"]:
+                    field, _, value = rule.partition("=")
+                    session.run(
+                        """
+                        MATCH (offer:Offer {name: $offer}),
+                              (condition:Condition {field: $field, value: $value})
+                        CREATE (offer)-[:NOT_FOR]->(condition)
+                        """,
+                        offer=name,
+                        field=field.strip(),
+                        value=value.strip(),
+                    )
 
         print("Neo4j graph created successfully.")
 

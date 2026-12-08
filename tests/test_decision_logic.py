@@ -121,16 +121,16 @@ CASES = [
         "vector_search",
     ),
     (
-        "ML is enforced for explicit churn analysis",
+        "LLM may query the graph for an explicit churn analysis",
         "graph_query",
         state(query="Analyze this customer's churn risk"),
-        "ml_prediction",
+        "graph_query",
     ),
     (
-        "Final is blocked when required evidence is missing",
+        "LLM may stop once it has enough evidence",
         "final",
         state(query="Analyze this customer's churn risk"),
-        "ml_prediction",
+        "final",
     ),
     (
         "Early stop after standalone churn prediction",
@@ -180,7 +180,7 @@ CASES = [
     (
         "Vector works without customer data",
         "vector_search",
-        state(data={}),
+        state(data={}, query="What retention guidance applies?"),
         "vector_search",
     ),
     (
@@ -190,6 +190,12 @@ CASES = [
             data={},
             query="Predict this customer's churn",
         ),
+        "ask_user",
+    ),
+    (
+        "LLM may ask for a missing detail on any request",
+        "ask_user",
+        state(data={}, query="Which offer fits this customer?"),
         "ask_user",
     ),
     (

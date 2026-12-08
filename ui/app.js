@@ -5,69 +5,140 @@ let currentCustomer = {};
 let lastPrediction = null;
 
 const fields = [
-  ["gender", "Gender", "select", ["Female", "Male"]],
-  ["SeniorCitizen", "Senior citizen", "select", ["0", "1"]],
-  ["Partner", "Partner", "select", ["Yes", "No"]],
-  ["Dependents", "Dependents", "select", ["Yes", "No"]],
-  ["tenure", "Tenure (months)", "number"],
-  ["PhoneService", "Phone service", "select", ["Yes", "No"]],
-  [
-    "MultipleLines",
+  ["gender",
+    "Gender",
+    "select",
+    [
+      "Female",
+      "Male",
+    ],
+  ],
+  ["SeniorCitizen",
+    "Senior citizen",
+    "select",
+    [
+      "0",
+      "1",
+    ],
+  ],
+  ["Partner",
+    "Partner",
+    "select",
+    [
+      "Yes",
+      "No",
+    ],
+  ],
+  ["Dependents",
+    "Dependents",
+    "select",
+    [
+      "Yes",
+      "No",
+    ],
+  ],
+  ["tenure",
+    "Tenure (months)",
+    "number",
+  ],
+  ["PhoneService",
+    "Phone service",
+    "select",
+    [
+      "Yes",
+      "No",
+    ],
+  ],
+  ["MultipleLines",
     "Multiple lines",
     "select",
-    ["No", "Yes", "No phone service"],
+    [
+      "No",
+      "Yes",
+      "No phone service",
+    ],
   ],
-  [
-    "InternetService",
+  ["InternetService",
     "Internet service",
     "select",
-    ["DSL", "Fiber optic", "No"],
+    [
+      "DSL",
+      "Fiber optic",
+      "No",
+    ],
   ],
-  [
-    "OnlineSecurity",
+  ["OnlineSecurity",
     "Online security",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "OnlineBackup",
+  ["OnlineBackup",
     "Online backup",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "DeviceProtection",
+  ["DeviceProtection",
     "Device protection",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "TechSupport",
+  ["TechSupport",
     "Tech support",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "StreamingTV",
+  ["StreamingTV",
     "Streaming TV",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "StreamingMovies",
+  ["StreamingMovies",
     "Streaming movies",
     "select",
-    ["Yes", "No", "No internet service"],
+    [
+      "Yes",
+      "No",
+      "No internet service",
+    ],
   ],
-  [
-    "Contract",
+  ["Contract",
     "Contract",
     "select",
-    ["Month-to-month", "One year", "Two year"],
+    [
+      "Month-to-month",
+      "One year",
+      "Two year",
+    ],
   ],
-  ["PaperlessBilling", "Paperless billing", "select", ["Yes", "No"]],
-  [
-    "PaymentMethod",
+  ["PaperlessBilling",
+    "Paperless billing",
+    "select",
+    [
+      "Yes",
+      "No",
+    ],
+  ],
+  ["PaymentMethod",
     "Payment method",
     "select",
     [
@@ -77,8 +148,14 @@ const fields = [
       "Credit card (automatic)",
     ],
   ],
-  ["MonthlyCharges", "Monthly charges", "number"],
-  ["TotalCharges", "Total charges", "number"],
+  ["MonthlyCharges",
+    "Monthly charges",
+    "number",
+  ],
+  ["TotalCharges",
+    "Total charges",
+    "number",
+  ],
 ];
 
 // ============================================================
@@ -162,6 +239,11 @@ function buildForm() {
     if (type === "select") {
       input = document.createElement("select");
 
+      const blank = document.createElement("option");
+      blank.value = "";
+      blank.textContent = "";
+      input.append(blank);
+
       options.forEach((v) => {
         const o = document.createElement("option");
         o.value = v;
@@ -189,9 +271,11 @@ function fillForm(data) {
   fields.forEach(([key]) => {
     const el = $("#f-" + key);
 
-    if (el && data[key] !== undefined) {
-      el.value = data[key];
-    }
+    if (!el) return;
+
+    // Reset also uses this function: "undefined" now clears the input
+    // instead of leaving the previous sample in place.
+    el.value = data[key] !== undefined ? data[key] : "";
   });
 }
 
@@ -201,7 +285,14 @@ function readForm() {
   fields.forEach(([key, , type]) => {
     const el = $("#f-" + key);
 
-    data[key] = type === "number" ? Number(el.value) : el.value;
+    if (!el) return;
+
+    const raw = el.value;
+
+    // A blank field is missing data, not the number zero.
+    if (raw === "" || raw === null) return;
+
+    data[key] = type === "number" ? Number(raw) : raw;
 
     if (key === "SeniorCitizen") {
       data[key] = Number(data[key]);
@@ -394,11 +485,14 @@ function renderTrace(logs = []) {
 
   host.innerHTML = "";
 
-  const tools = logs.filter((x) => x.action);
+  // The decision rows stay visible so their reasons can be read, but
+  // only real tool executions count against the five-step limit.
+  const entries = logs.filter((x) => x.action);
+  const toolCount = logs.filter((x) => x.node === "tool").length;
 
-  $("#trace-count").textContent = Math.min(tools.length, 5) + " / 5";
+  $("#trace-count").textContent = Math.min(toolCount, 5) + " / 5";
 
-  if (!tools.length) {
+  if (!entries.length) {
     const placeholder = document.createElement("div");
     placeholder.className = "trace-placeholder";
 
@@ -417,7 +511,7 @@ function renderTrace(logs = []) {
     return;
   }
 
-  tools.forEach((item) => {
+  entries.forEach((item) => {
     const el = document.createElement("div");
     el.className = "trace-item";
 
@@ -436,9 +530,15 @@ function renderTrace(logs = []) {
 
     const meta = document.createElement("small");
 
+    const nodeLabel = {
+      decision: "DECISION",
+      tool: "TOOL",
+      final: "FINAL ANSWER",
+      ask_user: "REQUEST INFORMATION",
+    }[item.node] || "STEP";
+
     meta.textContent =
-      `ITERATION ${item.iteration ?? "—"} · ` +
-      `${item.action === "final" ? "DECISION" : "TOOL ACTION"}`;
+      `ITERATION ${item.iteration ?? "—"} · ${nodeLabel}`;
 
     const heading = document.createElement("strong");
     heading.textContent = label;
@@ -503,7 +603,7 @@ $("#chat-form").addEventListener("submit", async (e) => {
       },
       body: JSON.stringify({
         message,
-        customer: currentCustomer,
+        customer: readForm(),
       }),
     });
 
@@ -581,6 +681,15 @@ async function loadHealth() {
     $("#knowledge-status").textContent = health.checks.vector_db
       ? "Present"
       : "Not built";
+
+    const healthStatus = $("#health-status");
+
+    if (healthStatus) {
+      const degraded = health.status !== "online";
+
+      healthStatus.textContent = degraded ? "DEGRADED" : "ONLINE";
+      healthStatus.classList.toggle("off", degraded);
+    }
 
     const labels = {
       ml: {

@@ -17,7 +17,7 @@ RetainIQ addresses this problem through an integrated AI workflow:
 3. Retrieves relevant retention policies and service guidelines using semantic search.
 4. Queries a Neo4j knowledge graph for relevant retention strategies.
 5. Uses a local LLM to dynamically select tools through LangGraph.
-6. Combines tool results into a final response.
+6. Writes every fact from the tool results, then allows a short LLM summary that is shown only when it contains no numbers, risk levels, offer names or offer wording.
 
 ## Key Features
 
@@ -27,6 +27,7 @@ RetainIQ addresses this problem through an integrated AI workflow:
 - **Semantic Knowledge Retrieval:** Retrieves relevant information from local retention documents using ChromaDB.
 - **Knowledge Graph:** Explores relationships between customer segments, services, contracts, and retention offers.
 - **Local LLM Execution:** Uses Ollama without requiring a cloud LLM API.
+- **Fact-Only Answer:** The code prints the prediction, the offers and short policy excerpts from the tool results. A short LLM summary follows only if it is safe.
 - **Execution Trace:** Displays agent decisions, selected tools, and execution results.
 - **Web Interface:** Responsive dashboard built with HTML, CSS, JavaScript, and FastAPI.
 - **Error Handling:** Handles incomplete customer information and invalid tool inputs.
@@ -83,6 +84,7 @@ customer-churn-agent-retainiq/
 |
 |-- docs/
 |   |-- architecture_diagram.png
+|   |-- test_logs/
 |
 |-- documents/
 |   |-- retention_offers.md
@@ -110,11 +112,14 @@ customer-churn-agent-retainiq/
 |   |   |-- __init__.py
 |   |   |-- setup.py
 |   |   |-- queries.py
+|   |   |-- offer_data.py
 |   |
 |   |-- agent/
 |       |-- __init__.py
 |       |-- state.py
 |       |-- tools.py
+|       |-- decision.py
+|       |-- answer.py
 |       |-- graph.py
 |
 |-- tests/
@@ -131,7 +136,7 @@ customer-churn-agent-retainiq/
         |-- SVG icons
 ```
 
-**Note:** `vector_db/` is generated locally during vector database initialization and is excluded from version control. The original dataset containing customer identifiers is also excluded. The repository includes the public dataset version without the `customerID` column.
+**Note:** `vector_db/` is generated locally during vector database initialization and is a required saved artifact. It is no longer excluded by `.gitignore`; build it with the ingestion script and commit the result. The original dataset containing customer identifiers is excluded. The repository includes the public dataset version without the `customerID` column.
 
 ---
 
@@ -215,7 +220,7 @@ The training script reads the public dataset included in the repository.
 Run:
 
 ```powershell
-python src/ml/train.py
+python -m src.ml.train
 ```
 
 The script trains the model, evaluates it, and saves the updated model artifact and metadata in the `models/` directory.
@@ -278,7 +283,7 @@ vector_db/
 ### Build the Knowledge Base
 
 ```powershell
-python src/vector/ingest.py
+python -m src.vector.ingest
 ```
 
 The ingestion process loads the source documents, creates embeddings, and stores them in the local vector database.
@@ -307,24 +312,30 @@ CustomerSegment
 Service
 Contract
 Offer
+Condition
 ```
 
-Example relationships:
+Eligibility is stored as relationships, so the graph does the filtering:
 
 ```text
-High Risk
-    |
-    +--> Retention Offer
-    +--> Contract Upgrade Incentive
-    +--> Security Service Promotion
-    +--> Technical Support Assistance
+(CustomerSegment)-[:ELIGIBLE_FOR]->(Offer)
+(Service)-[:RELATED_TO]->(Offer)
+(Offer)-[:REQUIRES_CONTRACT]->(Contract)
+(Offer)-[:NOT_FOR]->(Condition {field, value})
 ```
+
+A Condition is a customer value that makes an offer unsuitable, for
+example `InternetService=No` or `TechSupport=Yes`. The Cypher query
+returns only offers whose risk segment matches, whose contract
+requirement is met, and whose conditions the customer does not match.
+`src/graph/offer_data.py` is the single definition used by the setup
+script.
 
 The graph query component supports filtering based on:
 
 - Customer risk level.
 - Service.
-- Contract.
+- One or more contract types (for comparisons).
 
 ### Initialize the Graph
 
@@ -333,7 +344,7 @@ Start your local Neo4j instance and configure the connection settings in `.env`.
 Then run:
 
 ```powershell
-python src/graph/setup.py
+python -m src.graph.setup
 ```
 
 **Important:** The current setup script clears existing graph nodes before seeding its demo data. Use a dedicated project database. Do not run it against a database containing unrelated data.
@@ -407,20 +418,30 @@ logs
 
 ### Dynamic Tool Selection
 
-At each iteration, the local LLM analyzes the user request, customer data, and previous tool results to propose the next action.
+At each iteration, the local LLM analyzes the user request, the conversation stored in `messages`, customer data, and previous tool results to propose the next action.
 
 The workflow includes deterministic safeguards:
 
-- Successfully executed tools are not repeated.
-- Graph queries requiring a risk level wait for the ML result when necessary.
-- Incomplete customer information prevents an invalid prediction.
-- Final responses require supporting tool evidence.
+- Only the same tool call with the same input is rejected; the LLM may reuse a tool with a different query to compare scenarios. A what-if prediction is a different call because it carries `overrides`.
+- ML cannot run while required customer fields are missing; the agent asks for them instead.
+- A graph query needs a grounded risk level, service, or contract. Risk levels come from the ML result, and the customer's own contract overrides a proposed one.
+- Offer eligibility is stored as relationships in Neo4j: `ELIGIBLE_FOR`, `REQUIRES_CONTRACT` and `NOT_FOR` to a Condition node. Cypher applies them, so the agent code contains no offer filter.
+- The LLM chooses `final` when it has enough evidence; the code does not force extra tools.
+- `ask_user` is available for any request where the LLM needs a missing detail.
+- The workflow has a maximum of five iterations. At the cap the answer lists what was found, what failed, and what was not run.
 - Customer values and risk levels are taken from application state and tool results rather than invented by the LLM.
-- The workflow has a maximum of five iterations.
 
-A policy-related question can use vector retrieval without running an unnecessary prediction. A complete customer retention request can involve multiple tools.
+A policy-related question uses vector retrieval without running a prediction. A complete customer retention request can involve several tools.
 
-The final response is based on the available tool results and should distinguish between model predictions and retention recommendations.
+The final answer is written by the code, not the LLM:
+
+- The prediction, probability and risk level come from the ML tool result.
+- Every offer returned by the graph is listed with its description.
+- Policy text is shown as short quoted excerpts with the source file name.
+- Failed tools, invalid fields and evidence that did not run are listed.
+- One fixed line says that discounts, approvals or offers not listed are not confirmed by the system data.
+
+The LLM may add a one-to-three-sentence answer after these facts, under the label "Model explanation (AI-generated; the facts above are authoritative):". It receives the user's question and the facts. A short check drops the text when a number does not match the facts, a risk level differs from the prediction (or no prediction ran), an offer was not returned by the graph, or it mentions a discount, free item, promise, guarantee or approval. It is not requested at the iteration cap, with no successful evidence, or after a failed prediction. Rejected text and the reason are printed to stdout.
 
 ---
 
@@ -457,14 +478,12 @@ Displays the retention strategy examples represented in the project's knowledge 
 
 ### System Health
 
-Displays the availability/configuration status of:
+Displays:
 
-- ML model.
-- ChromaDB.
-- Neo4j.
-- LangGraph agent.
+- `/api/health`: local artifact and configuration checks (model file, vector store directory, samples file). It does not contact Neo4j or Ollama.
+- `/api/tools/status`: live checks. It opens a TCP connection to the Neo4j host/port and asks the Ollama API whether the configured model is installed.
 
-The health indicators describe local artifact and configuration checks; they should not be interpreted as a guarantee that every external service is currently reachable.
+The health indicators are a quick readiness signal, not a guarantee that every external service is reachable for a full request.
 
 ---
 
@@ -525,7 +544,7 @@ Never commit the real `.env` file or expose database credentials.
 ### 5. Prepare the Vector Database
 
 ```powershell
-python src/vector/ingest.py
+python -m src.vector.ingest
 ```
 
 ### 6. Initialize Neo4j
@@ -533,7 +552,7 @@ python src/vector/ingest.py
 Start your Neo4j database, then run:
 
 ```powershell
-python src/graph/setup.py
+python -m src.graph.setup
 ```
 
 See the Neo4j section for the database-reset warning.
@@ -652,6 +671,12 @@ Run the error-handling tests:
 python tests/test_error_handling.py
 ```
 
+They also run under pytest:
+
+```powershell
+python -m pytest tests/test_error_handling.py
+```
+
 Run the agent integration tests:
 
 ```powershell
@@ -660,25 +685,57 @@ python tests/test_agent.py
 
 ### Recorded Test Results
 
-The recorded test runs passed:
+The recorded offline test runs passed:
 
 | Test Category | Result |
 |---|---:|
-| Decision Logic | 16/16 |
-| Error Handling | 6/6 |
-| Integration | 3/3 |
-| **Total** | **25/25** |
+| Decision Logic | 17/17 |
+| Error Handling | 17/17 |
+| Integration | 3/3 (requires live services) |
 
 The tests cover:
 
 - Dynamic action selection.
 - Agent routing and stopping behavior.
-- Prevention of repeated tool execution.
+- Rejection of identical repeated calls while allowing a new query.
 - Missing and incomplete customer information.
-- Invalid tool inputs.
+- Invalid tool inputs and invalid customer values.
 - Integration of ML, vector retrieval, and graph queries.
 
-Integration tests require the relevant local services and artifacts to be available. Decision-logic tests use a scripted LLM for controlled workflow testing.
+Integration tests require Ollama, a seeded Neo4j database, and a built vector store. Decision-logic and error-handling tests do not need those services.
+
+### Live Verification
+
+The final version was run end to end against the local Ollama model
+(`llama3.2:3b`, CPU), the seeded Neo4j graph, and the built `vector_db/`
+store. Two groups were sent through the real agent:
+
+- The twelve stored-log requests, re-run after the Phase 6 change.
+- The eighteen review-2 requests.
+
+Each answer was read against the tool output. The prediction and risk
+level matched the ML result in every successful prediction. The offer
+list matched the graph result, policy text was shown as quoted excerpts
+with the file name, and no answer confirmed a discount or approval.
+Failed predictions and invalid fields were reported. One answer per
+stored-log request is in `docs/test_logs/` (twelve transcripts plus an
+index).
+
+The model explanation was shown in 15 of 30 requests: 12 correct, 2
+false, and 1 that did not answer the question. The false sentences were
+q06 (claimed the Contract Upgrade Incentive applies to a two-year plan
+when the comparison said two-year returned no offers) and q08 (said the
+customer cannot get the Security Service Promotion although the graph
+returned it). q18 said the DSL probability was unavailable instead of
+comparing. Four explanations were rejected (a user-typed 30%, 12-month or
+60 number, and an approval phrase) and 11 were not requested (failed
+prediction or invalid record, ask-user path, help message). The check is
+narrow and can still let a wrong sentence through; the fact block is
+authoritative.
+
+The agent never exceeded the five-iteration cap. Requests took about 6
+to 165 seconds on CPU. The three tools were also exercised directly,
+through the CLI, the FastAPI endpoints, and the web UI.
 
 ---
 
@@ -739,6 +796,10 @@ The first installation and model downloads require internet access. Once the req
 
 ## Limitations
 
+- There is no chat memory between requests. Each request starts from the loaded customer record.
+- Customer facts typed in the chat text are not read. Load the record in Customer 360, with `/sample`, or with `/customer`.
+- The model explanation is checked but the check is narrow. It can still let a wrong sentence through; the facts above it are the authoritative part.
+- The local 3B model runs on CPU, so a request with several tools can take one to three minutes.
 - The churn classifier is trained on the provided telecom dataset; its performance may differ on other customer populations.
 - The retention knowledge base contains a limited collection of project documents.
 - Neo4j recommendations depend on the relationships defined in the demonstration graph.

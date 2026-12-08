@@ -173,6 +173,7 @@ def get_iteration_count(result: dict[str, Any]) -> int:
 def validate_result(
     result: dict[str, Any],
     expected_tools: set[str],
+    expected_any: set[str] | None = None,
 ) -> bool:
     """
     Validate the final agent result.
@@ -228,6 +229,13 @@ def validate_result(
 
         return False
 
+    if expected_any and not (expected_any & actual_tools):
+        print(
+            "[FAIL] None of the alternative evidence tools ran: "
+            + ", ".join(sorted(expected_any))
+        )
+        return False
+
     iteration_count = get_iteration_count(result)
 
     if iteration_count > 5:
@@ -260,6 +268,7 @@ def run_test(
     user_query: str,
     customer_data: dict[str, Any],
     expected_tools: set[str],
+    expected_any: set[str] | None = None,
 ) -> bool:
 
     print_separator()
@@ -290,6 +299,7 @@ def run_test(
         passed = validate_result(
             result=result,
             expected_tools=expected_tools,
+            expected_any=expected_any,
         )
 
         return passed
@@ -323,11 +333,8 @@ def main():
                 "for this customer."
             ),
             customer_data=HIGH_RISK_CUSTOMER,
-            expected_tools={
-                "ml_prediction",
-                "graph_query",
-                "vector_search",
-            },
+            expected_tools={"ml_prediction"},
+            expected_any={"graph_query", "vector_search"},
         )
     )
 
@@ -342,11 +349,8 @@ def main():
                 "guidance."
             ),
             customer_data=MEDIUM_RISK_CUSTOMER,
-            expected_tools={
-                "ml_prediction",
-                "graph_query",
-                "vector_search",
-            },
+            expected_tools={"ml_prediction"},
+            expected_any={"graph_query", "vector_search"},
         )
     )
 
@@ -361,11 +365,8 @@ def main():
                 "any relevant retention recommendations."
             ),
             customer_data=LOW_RISK_CUSTOMER,
-            expected_tools={
-                "ml_prediction",
-                "graph_query",
-                "vector_search",
-            },
+            expected_tools={"ml_prediction"},
+            expected_any={"graph_query", "vector_search"},
         )
     )
 
