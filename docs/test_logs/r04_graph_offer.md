@@ -1,4 +1,4 @@
-# Live request: r04_graph_offer
+# Live request: doc_r04_graph_offer
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: none supplied
 ## Result summary
 
 - Tools run in order: ["graph_query", "vector_search", "vector_search"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 197.1s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 94.8s
 - Errors: []
 
 ## Iteration log
@@ -185,4 +185,7 @@ Policy excerpts:
 - "High Risk Customers For customers with high churn risk: 1. Review the customer's current contract. 2. Review internet and support services. 3. Identify relevant eligible offers. 4." (source: service_guidelines.md)
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+The Contract Upgrade Incentive offer applies to a month-to-month customer, as it is specifically designed to encourage customers on month-to-month contracts to move to a longer-term contract.
 ```

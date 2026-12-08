@@ -50,9 +50,10 @@ FACT_NUMBER = re.compile(r"-?\d+(?:\.\d+)?%?")
 RISK_CLAIM = re.compile(
     r"\b(high|medium|low)(?:[\s-]+\w+){0,2}[\s-]+risk\b"
     r"|\brisk(?: level)?(?: is|:)?\s+(high|medium|low)\b", re.I)
+NEGATED_RISK = re.compile(r"\b(?:not|never|isn't|aren't|no longer)\b[^.]{0,40}?\b(?:high|medium|low)[\s-]+risk\b", re.I)
 POLICY_WORDS = re.compile(r"\b(polic(?:y|ies)|documents?|guidelines?)\b", re.I)
 UNSAFE_WORDS = re.compile(r"\b(discount\w*|free|promis\w*|guarantee\w*|approv\w*)\b", re.I)
-ELIGIBLE_WORDS = re.compile(r"\b(eligib\w*|qualif\w*)\b", re.I)
+ELIGIBLE_CLAIM = re.compile(r"\b(?:is|are|was|were|be|becomes?)\s+(?!not\b)(?:eligible|entitled)\b|(?<!not )\beligible\b(?=\s+for\b)|(?<!not )\bqualif(?:y|ies|ied)\b", re.I)
 OFFER_CLAIM = re.compile(r"(?i:\boffers?\s+(?:the\s+|a\s+|an\s+)?)([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*){0,3})")
 NO_OFFERS = re.compile(r"\bno\b[^.]{0,40}\boffers?\b", re.I)
 CHURN_CLAIM = re.compile(
@@ -469,7 +470,6 @@ def summary_problem(
         return "the answer is empty, too long or JSON"
     def numbers(source: str) -> list[float]:
         return [float(value.rstrip("%")) for value in FACT_NUMBER.findall(source)]
-
     typed = set(numbers(question))
     known = {value for value in numbers(facts) if value not in typed}
     known |= {value / 100 for value in known if 0 <= value <= 100}
@@ -477,15 +477,15 @@ def summary_problem(
     if any(value not in known for value in numbers(text)):
         return "a number is not in the facts"
     lower, facts_lower = text.lower(), facts.lower()
-    policy_text = facts.split("Policy excerpts:", 1)[-1].lower()
     prediction = re.search(r"(?im)^-\s+(?:Scenario )?prediction:\s*(\w+)", facts)
     allowed = {value.lower() for value in re.findall(
         r"(?im)^-\s+(?:Scenario )?risk level:\s*(High|Medium|Low)", facts)}
     for sentence in re.split(r"(?<=[.!?])\s+", text):
+        sentence = NEGATED_RISK.sub("", sentence)
         if POLICY_WORDS.search(sentence):
             continue
         claimed = {(a or b).lower() for a, b in RISK_CLAIM.findall(sentence)}
-        if claimed and any(value in policy_text for value in claimed) and not re.search(r"\b(?:the|this) customer\b", sentence.lower()):
+        if claimed and any(value in facts.split("Policy excerpts:", 1)[-1].lower() for value in claimed) and not re.search(r"\b(?:the|this) customer\b", sentence.lower()):
             continue
         if claimed and not prediction:
             return "a risk level is stated but no prediction ran"
@@ -506,7 +506,7 @@ def summary_problem(
         return "the answer says no offers although the graph returned some"
     if UNSAFE_WORDS.search(text):
         return "discount, free item, promise, guarantee or approval wording"
-    if not has_offers and ELIGIBLE_WORDS.search(text):
+    if not has_offers and ELIGIBLE_CLAIM.search(text):
         return "eligibility is claimed but no offers were returned"
     return None
 

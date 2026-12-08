@@ -1,4 +1,4 @@
-# Live request: r03_policy_no_customer
+# Live request: doc_r03_policy_no_customer
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: none supplied
 ## Result summary
 
 - Tools run in order: ["vector_search"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 53.7s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 63.2s
 - Errors: []
 
 ## Iteration log
@@ -85,4 +85,7 @@ Policy excerpts:
 - "Customer Retention Policies High Churn Risk Customers with a high predicted churn probability should receive priority retention attention." (source: retention_policies.md)
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+High Risk Customers should receive priority retention attention, and when eligibility requirements are satisfied, an appropriate incentive should be offered, such as identifying relevant eligible offers.
 ```

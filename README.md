@@ -708,31 +708,33 @@ Integration tests require Ollama, a seeded Neo4j database, and a built vector st
 
 The final version was run end to end against the local Ollama model
 (`llama3.2:3b`, CPU), the seeded Neo4j graph, and the built `vector_db/`
-store. Three groups of requests were sent through the real agent:
+store. Two groups were sent through the real agent:
 
-- The twelve review requests: prediction, email, what-if, comparison,
-  text-described customer, off-topic, tech support, low risk, invalid
-  values, discount, policy wording and a CLI discount request.
-- The eight earlier scenarios: prediction only, prediction plus advice,
-  policy question, offer question, two-year customer, no-internet
-  customer, missing data and a greeting.
-- Four added cases: what-if, comparison, a discount request and invalid
-  input.
+- The twelve stored-log requests, re-run after the Phase 6 change.
+- The eighteen review-2 requests.
 
 Each answer was read against the tool output. The prediction and risk
 level matched the ML result in every successful prediction. The offer
 list matched the graph result, policy text was shown as quoted excerpts
 with the file name, and no answer confirmed a discount or approval.
 Failed predictions and invalid fields were reported. One answer per
-request is stored in `docs/test_logs/` (twelve transcripts plus an
+stored-log request is in `docs/test_logs/` (twelve transcripts plus an
 index).
 
-The LLM summary was kept in 0 of these 24 runs. The small model wrote
-about churn, risk levels, offers or numbers each time, so the summary
-filter dropped it and the fact block was shown alone.
+The model explanation was shown in 15 of 30 requests: 12 correct, 2
+false, and 1 that did not answer the question. The false sentences were
+q06 (claimed the Contract Upgrade Incentive applies to a two-year plan
+when the comparison said two-year returned no offers) and q08 (said the
+customer cannot get the Security Service Promotion although the graph
+returned it). q18 said the DSL probability was unavailable instead of
+comparing. Four explanations were rejected (a user-typed 30%, 12-month or
+60 number, and an approval phrase) and 11 were not requested (failed
+prediction or invalid record, ask-user path, help message). The check is
+narrow and can still let a wrong sentence through; the fact block is
+authoritative.
 
 The agent never exceeded the five-iteration cap. Requests took about 6
-to 209 seconds on CPU. The three tools were also exercised directly,
+to 165 seconds on CPU. The three tools were also exercised directly,
 through the CLI, the FastAPI endpoints, and the web UI.
 
 ---

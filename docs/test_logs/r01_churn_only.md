@@ -1,4 +1,4 @@
-# Live request: r01_churn_only
+# Live request: doc_r01_churn_only
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: {"gender": "Male", "SeniorCitizen": 0, "Partner": "Yes", "Dependents":
 ## Result summary
 
 - Tools run in order: ["ml_prediction"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 41.8s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 108.5s
 - Errors: []
 
 ## Iteration log
@@ -67,4 +67,7 @@ Churn Assessment:
 - Risk level: High
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+Based on the RetainIQ analysis, the customer is predicted to churn with a high risk level and a churn probability of 79.52%.
 ```

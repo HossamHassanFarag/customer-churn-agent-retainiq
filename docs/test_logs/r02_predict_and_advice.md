@@ -1,4 +1,4 @@
-# Live request: r02_predict_and_advice
+# Live request: doc_r02_predict_and_advice
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: {"gender": "Male", "SeniorCitizen": 0, "Partner": "Yes", "Dependents":
 ## Result summary
 
 - Tools run in order: ["ml_prediction", "graph_query", "vector_search"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 78.4s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 129.3s
 - Errors: []
 
 ## Iteration log
@@ -174,4 +174,7 @@ Policy excerpts:
 - "Customer Service Guidelines Communication Guidelines Retention communication should be professional, concise, and personalized." (source: service_guidelines.md)
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+Based on the RetainIQ analysis, this customer's churn risk is High, with a predicted churn probability of 79.52%. To mitigate this risk, we should prioritize retention attention and consider the Contract Upgrade Incentive, Retention Communication, and Security Service Promotion offers.
 ```

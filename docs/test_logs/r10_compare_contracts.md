@@ -1,4 +1,4 @@
-# Live request: r10_compare_contracts
+# Live request: doc_r10_compare_contracts
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: none supplied
 ## Result summary
 
 - Tools run in order: ["graph_query", "vector_search", "vector_search"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 83.8s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 108.3s
 - Errors: []
 
 ## Iteration log
@@ -183,4 +183,7 @@ Policy excerpts:
 - "High Risk Customers For customers with high churn risk: 1. Review the customer's current contract. 2. Review internet and support services. 3. Identify relevant eligible offers. 4." (source: service_guidelines.md)
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+For month-to-month customers, the Contract Upgrade Incentive offer is available, which encourages customers to move to a longer-term contract. In contrast, two-year customers do not have any offers available.
 ```

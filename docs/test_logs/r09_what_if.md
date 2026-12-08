@@ -1,4 +1,4 @@
-# Live request: r09_what_if
+# Live request: doc_r09_what_if
 
 ## Request
 
@@ -11,9 +11,9 @@ Customer: {"gender": "Male", "SeniorCitizen": 0, "Partner": "Yes", "Dependents":
 ## Result summary
 
 - Tools run in order: ["ml_prediction", "ml_prediction", "graph_query", "vector_search"]
-- Final answer source: facts
-- Summary kept: no
-- Time taken: 208.7s
+- Final answer source: facts+summary
+- Summary kept: yes
+- Time taken: 164.9s
 - Errors: []
 
 ## Iteration log
@@ -202,4 +202,7 @@ Policy excerpts:
 - "High Risk Customers For customers with high churn risk: 1. Review the customer's current contract. 2. Review internet and support services. 3. Identify relevant eligible offers. 4." (source: service_guidelines.md)
 
 Discounts, approvals or offers not listed above are not confirmed by the system data.
+
+Model explanation (AI-generated; the facts above are authoritative):
+If the customer had a two year contract, the churn probability would decrease to 47.80% (0.478), which is a lower risk level of Medium, compared to the current month-to-month contract with a high churn probability of 79.52% (0.7952).
 ```
