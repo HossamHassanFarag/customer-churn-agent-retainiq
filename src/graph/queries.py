@@ -8,6 +8,24 @@ from neo4j import GraphDatabase
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
+RISK_NAMES = {
+    "high": "High Risk",
+    "high risk": "High Risk",
+    "medium": "Medium Risk",
+    "medium risk": "Medium Risk",
+    "low": "Low Risk",
+    "low risk": "Low Risk",
+}
+
+# An offer is not eligible when the customer matches a Condition that
+# the offer is connected to with NOT_FOR.
+ELIGIBILITY_FILTER = """
+    AND NOT EXISTS {
+        MATCH (offer)-[:NOT_FOR]->(condition:Condition)
+        WHERE $customer[condition.field] = condition.value
+    }
+"""
+
 
 class GraphQueryTool:
     """Independent Neo4j query tool for the Customer Churn Agent."""
@@ -31,12 +49,19 @@ class GraphQueryTool:
             auth=(username, password),
         )
 
-        self.driver.verify_connectivity()
+        try:
+            self.driver.verify_connectivity()
+        except Exception:
+            self.driver.close()
+            raise
 
-    def get_eligible_offers(self, risk_level: str) -> dict:
-        """
-        Return offers connected to a customer risk segment.
-        """
+    def get_eligible_offers(
+        self,
+        risk_level: str,
+        contract: str | None = None,
+        customer_data: dict | None = None,
+    ) -> dict:
+        """Return offers linked to a risk segment and allowed by the rules."""
 
         if not isinstance(risk_level, str) or not risk_level.strip():
             return {
@@ -46,16 +71,7 @@ class GraphQueryTool:
 
         normalized_risk = risk_level.strip().lower()
 
-        risk_mapping = {
-            "high": "High Risk",
-            "high risk": "High Risk",
-            "medium": "Medium Risk",
-            "medium risk": "Medium Risk",
-            "low": "Low Risk",
-            "low risk": "Low Risk",
-        }
-
-        if normalized_risk not in risk_mapping:
+        if normalized_risk not in RISK_NAMES:
             return {
                 "success": False,
                 "error": (
@@ -64,13 +80,17 @@ class GraphQueryTool:
                 ),
             }
 
-        neo4j_risk = risk_mapping[normalized_risk]
+        neo4j_risk = RISK_NAMES[normalized_risk]
+        customer = customer_data if isinstance(customer_data, dict) else {}
 
         query = """
-        MATCH (segment:CustomerSegment)-[:ELIGIBLE_FOR]->(offer:Offer)
-        WHERE segment.name = $risk_level
+        MATCH (segment:CustomerSegment {name: $risk_level})
+              -[:ELIGIBLE_FOR]->(offer:Offer)
+        WHERE ($contract IS NULL
+               OR NOT (offer)-[:REQUIRES_CONTRACT]->(:Contract)
+               OR (offer)-[:REQUIRES_CONTRACT]->(:Contract {name: $contract}))
+        """ + ELIGIBILITY_FILTER + """
         RETURN
-            segment.name AS risk_level,
             offer.name AS offer_name,
             offer.description AS description
         ORDER BY offer.name
@@ -78,9 +98,11 @@ class GraphQueryTool:
 
         try:
             with self.driver.session() as session:
-                result = session.run(
+                records = session.run(
                     query,
                     risk_level=neo4j_risk,
+                    contract=contract,
+                    customer=customer,
                 )
 
                 offers = [
@@ -88,13 +110,14 @@ class GraphQueryTool:
                         "name": record["offer_name"],
                         "description": record["description"],
                     }
-                    for record in result
+                    for record in records
                 ]
 
             return {
                 "success": True,
                 "query_type": "eligible_offers",
                 "risk_level": neo4j_risk,
+                "contract": contract,
                 "offers": offers,
                 "count": len(offers),
             }
@@ -110,17 +133,27 @@ class GraphQueryTool:
         self,
         service: str | None = None,
         contract: str | None = None,
+        contracts: list[str] | None = None,
+        customer_data: dict | None = None,
     ) -> dict:
-        """
-        Return offers related to a service and/or contract.
-        """
+        """Return offers connected to a service or to one or more contracts."""
 
-        if not service and not contract:
+        if contracts is None:
+            contracts = [contract] if contract else []
+
+        contracts = [
+            value.strip()
+            for value in contracts
+            if isinstance(value, str) and value.strip()
+        ]
+
+        if not service and not contracts:
             return {
                 "success": False,
                 "error": "At least one of service or contract is required.",
             }
 
+        customer = customer_data if isinstance(customer_data, dict) else {}
         results = []
 
         try:
@@ -130,6 +163,7 @@ class GraphQueryTool:
                     service_query = """
                     MATCH (service:Service)-[:RELATED_TO]->(offer:Offer)
                     WHERE toLower(service.name) = toLower($service)
+                    """ + ELIGIBILITY_FILTER + """
                     RETURN
                         service.name AS source,
                         offer.name AS offer_name,
@@ -137,12 +171,11 @@ class GraphQueryTool:
                     ORDER BY offer.name
                     """
 
-                    service_result = session.run(
+                    for record in session.run(
                         service_query,
                         service=service.strip(),
-                    )
-
-                    for record in service_result:
+                        customer=customer,
+                    ):
                         results.append(
                             {
                                 "relationship": "RELATED_TO",
@@ -152,26 +185,26 @@ class GraphQueryTool:
                             }
                         )
 
-                if contract:
+                if contracts:
                     contract_query = """
-                    MATCH (contract:Contract)-[:ELIGIBLE_FOR]->(offer:Offer)
-                    WHERE toLower(contract.name) = toLower($contract)
+                    MATCH (offer:Offer)-[:REQUIRES_CONTRACT]->(contract:Contract)
+                    WHERE contract.name IN $contracts
+                    """ + ELIGIBILITY_FILTER + """
                     RETURN
                         contract.name AS source,
                         offer.name AS offer_name,
                         offer.description AS description
-                    ORDER BY offer.name
+                    ORDER BY source, offer.name
                     """
 
-                    contract_result = session.run(
+                    for record in session.run(
                         contract_query,
-                        contract=contract.strip(),
-                    )
-
-                    for record in contract_result:
+                        contracts=contracts,
+                        customer=customer,
+                    ):
                         results.append(
                             {
-                                "relationship": "ELIGIBLE_FOR",
+                                "relationship": "REQUIRES_CONTRACT",
                                 "source": record["source"],
                                 "offer": record["offer_name"],
                                 "description": record["description"],
@@ -183,6 +216,7 @@ class GraphQueryTool:
                 "query_type": "related_offers",
                 "service": service,
                 "contract": contract,
+                "contracts": contracts,
                 "results": results,
                 "count": len(results),
             }
@@ -207,39 +241,15 @@ def main():
     try:
         print("\n========== NEO4J TOOL TEST ==========")
 
-        print("\n--- High Risk Offers ---")
-
-        result = tool.get_eligible_offers("High")
-
-        print(result)
-
-        print("\n--- Medium Risk Offers ---")
-
-        result = tool.get_eligible_offers("Medium")
-
-        print(result)
-
-        print("\n--- Low Risk Offers ---")
-
-        result = tool.get_eligible_offers("Low")
-
-        print(result)
+        for risk in ("High", "Medium", "Low"):
+            print(f"\n--- {risk} Risk Offers ---")
+            print(tool.get_eligible_offers(risk))
 
         print("\n--- Month-to-month Contract ---")
-
-        result = tool.get_related_offers(
-            contract="Month-to-month"
-        )
-
-        print(result)
+        print(tool.get_related_offers(contract="Month-to-month"))
 
         print("\n--- Internet Service ---")
-
-        result = tool.get_related_offers(
-            service="Internet Service"
-        )
-
-        print(result)
+        print(tool.get_related_offers(service="Internet Service"))
 
     finally:
         tool.close()

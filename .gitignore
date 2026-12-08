@@ -18,13 +18,6 @@ htmlcov/
 venv/
 env/
 
-# Local databases and model artifacts
-vector_db/
-chroma_db/
-*.sqlite
-*.sqlite3
-*.db
-
 # Model and cache files
 .cache/
 huggingface_cache/

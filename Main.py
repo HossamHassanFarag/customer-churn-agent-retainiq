@@ -56,17 +56,18 @@ def print_logs(logs: list[dict[str, Any]]) -> None:
     print("\n========== ITERATION LOG ==========")
 
     for entry in logs:
-        line = f"[iteration {entry.get('iteration')}] action={entry.get('action')}"
+        action = entry.get("action") or entry.get("selected_action")
+        line = f"[iteration {entry.get('iteration')}] action={action}"
 
         if entry.get("reason"):
             line += f" | reason: {entry['reason']}"
 
         if "tool_input" in entry:
-            line += f" | input: {json.dumps(entry['tool_input'], default=str)[:120]}"
+            line += f" | input: {json.dumps(entry['tool_input'], default=str)[:300]}"
 
         if "tool_output" in entry:
-            output = entry["tool_output"]
-            line += f" | tool call success: {output.get('success')}"
+            output = json.dumps(entry["tool_output"], default=str)
+            line += f" | output: {output[:500]}"
 
         print(line)
 

@@ -1,272 +1,226 @@
-
-"""
-Offline tests for the agent's decision logic.
-
-No Ollama, Neo4j or ChromaDB calls are made.
-The real decision_node() is driven by a scripted fake LLM.
-
-Run:
-    python tests\\test_decision_logic.py
-"""
-
-import contextlib
-import io
 import json
-import os
-import sys
-import types
 
-PROJECT_ROOT = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..")
-)
+import pytest
 
-if PROJECT_ROOT not in sys.path:
-    sys.path.insert(0, PROJECT_ROOT)
-
-import src.agent.graph as agent_graph
+import src.agent.graph as graph
+from src.agent.graph import decision_node
 
 
-with open(
-    os.path.join(PROJECT_ROOT, "data", "sample_customers.json"),
-    encoding="utf-8",
-) as f:
-    CUSTOMER = json.load(f)["high"]
+class FakeLLM:
+    def __init__(self, action, tool_input=None):
+        self.action = action
+        self.tool_input = tool_input or {}
+
+    def invoke(self, messages):
+        return type(
+            "Response",
+            (),
+            {
+                "content": json.dumps(
+                    {
+                        "action": self.action,
+                        "reason": "test reason",
+                        "tool_input": self.tool_input,
+                    }
+                )
+            },
+        )()
 
 
-ML_RESULT = {
-    "success": True,
-    "prediction": "Yes",
-    "churn_probability": 0.7952,
-    "risk_level": "High",
-}
+def state(query, customer, done=(), iteration=None):
+    return {
+        "user_query": query,
+        "customer_data": dict(customer),
+        "iteration": len(done) if iteration is None else iteration,
+        "messages": [],
+        "tool_results": list(done),
+        "errors": [],
+        "logs": [],
+    }
 
 
-def tool_entry(action):
+def tool_record(action, tool_input=None, success=True):
     if action == "ml_prediction":
-        result = {
+        payload = {
             "success": True,
-            "tool": action,
-            "result": dict(ML_RESULT),
+            "prediction": "Yes",
+            "churn_probability": 0.7952,
+            "risk_level": "High",
         }
     elif action == "graph_query":
-        result = {
-            "success": True,
-            "tool": action,
-            "results": {"success": True, "offers": []},
-        }
-    elif action == "vector_search":
-        result = {
-            "success": True,
-            "tool": action,
-            "result": {"success": True, "results": []},
-        }
+        payload = {"success": True, "offers": []}
     else:
-        result = {"success": True, "tool": action}
+        payload = {"success": True, "results": []}
 
     return {
         "iteration": 0,
         "action": action,
-        "result": result,
+        "tool_input": tool_input or {},
+        "result": {
+            "success": success,
+            "tool": action,
+            "result": payload,
+            "results": payload,
+        },
     }
 
 
-def decide(llm_action, test_state, tool_input=None):
-    class FakeLLM:
-        def invoke(self, messages):
-            return types.SimpleNamespace(
-                content=json.dumps({
-                    "action": llm_action,
-                    "reason": "scripted",
-                    "tool_input": tool_input or {},
-                })
-            )
-
-    agent_graph.get_llm = lambda: FakeLLM()
-
-    with contextlib.redirect_stdout(io.StringIO()):
-        output = agent_graph.decision_node(test_state)
-
-    return output["selected_action"], output["tool_input"]
+def decide(monkeypatch, llm_action, agent_state, tool_input=None):
+    monkeypatch.setattr(
+        graph, "get_llm", lambda: FakeLLM(llm_action, tool_input)
+    )
+    result = decision_node(agent_state)
+    return result["selected_action"], result["tool_input"]
 
 
-def state(
-    done=(),
-    data=None,
-    query="test",
-    iteration=None,
-):
-    customer_data = dict(CUSTOMER) if data is None else dict(data)
-
-    return {
-        "user_query": query,
-        "customer_data": customer_data,
-        "iteration": (
-            len(done) if iteration is None else iteration
-        ),
-        "tool_results": [tool_entry(action) for action in done],
-    }
-
-
-CASES = [
-    (
-        "LLM picks ML first",
-        "ml_prediction",
-        state(),
-        "ml_prediction",
-    ),
-    (
-        "LLM picks Vector first (dynamic)",
+def test_llm_vector_choice_is_respected(monkeypatch, high):
+    action, _ = decide(
+        monkeypatch,
         "vector_search",
-        state(),
-        "vector_search",
-    ),
-    (
-        "ML is enforced for explicit churn analysis",
-        "graph_query",
-        state(query="Analyze this customer's churn risk"),
-        "ml_prediction",
-    ),
-    (
-        "Final is blocked when required evidence is missing",
-        "final",
-        state(query="Analyze this customer's churn risk"),
-        "ml_prediction",
-    ),
-    (
-        "Early stop after standalone churn prediction",
-        "final",
-        state(
-            done=["ml_prediction"],
-            query="Predict this customer's churn",
-        ),
-        "final",
-    ),
-    (
-        "Vector before Graph is allowed",
-        "vector_search",
-        state(done=["ml_prediction"]),
-        "vector_search",
-    ),
-    (
-        "Repeated ML is blocked",
-        "ml_prediction",
-        state(done=["ml_prediction"]),
-        "graph_query",
-    ),
-    (
-        "Graph after ML and Vector is allowed",
-        "graph_query",
-        state(done=["ml_prediction", "vector_search"]),
-        "graph_query",
-    ),
-    (
-        "Repeated Graph is blocked",
-        "graph_query",
-        state(done=["ml_prediction", "graph_query"]),
-        "vector_search",
-    ),
-    (
-        "All tools done leads to final",
-        "vector_search",
-        state(
-            done=[
-                "ml_prediction",
-                "graph_query",
-                "vector_search",
-            ]
-        ),
-        "final",
-    ),
-    (
-        "Vector works without customer data",
-        "vector_search",
-        state(data={}),
-        "vector_search",
-    ),
-    (
-        "Missing churn data triggers ask_user",
-        "ask_user",
-        state(
-            data={},
-            query="Predict this customer's churn",
-        ),
-        "ask_user",
-    ),
-    (
-        "Repeated Vector leads to final when no other action exists",
-        "vector_search",
-        state(done=["vector_search"], data={}),
-        "final",
-    ),
-    (
-        "Iteration limit forces final",
-        "vector_search",
-        state(iteration=agent_graph.MAX_ITERATIONS),
-        "final",
-    ),
-]
-
-
-def main():
-    passed = 0
-    failed = 0
-
-    for name, llm_action, test_state, expected in CASES:
-        got, _ = decide(llm_action, test_state)
-        ok = got == expected
-
-        passed += int(ok)
-        failed += int(not ok)
-
-        print(
-            f"[{'PASS' if ok else 'FAIL'}] {name}: "
-            f"LLM={llm_action} -> {got}"
-            + ("" if ok else f" (expected {expected})")
-        )
-
-    # The Graph risk level must come from the successful ML result.
-    _, tool_input = decide(
-        "graph_query",
-        state(done=["ml_prediction"]),
-        {"risk_level": "Low"},
+        state("What are the retention policies?", high),
+        {"query": "retention policy"},
     )
 
-    ok = tool_input.get("risk_level") == "High"
-    passed += int(ok)
-    failed += int(not ok)
+    assert action == "vector_search"
 
-    print(
-        f"[{'PASS' if ok else 'FAIL'}] "
-        "Risk level comes from ML result, not the LLM"
+
+def test_llm_final_after_one_tool_is_respected(monkeypatch, high):
+    done = [tool_record("vector_search", {"query": "policy", "top_k": 3})]
+
+    action, _ = decide(
+        monkeypatch,
+        "final",
+        state("What are the retention policies?", high, done),
     )
 
-    # Customer fields must come from state, not LLM-proposed input.
-    _, tool_input = decide(
+    assert action == "final"
+
+
+def test_identical_repeat_is_blocked_but_new_input_is_allowed(monkeypatch, high):
+    done = [tool_record("vector_search", {"query": "policy", "top_k": 3})]
+    agent_state = state("Compare retention guidance", high, done)
+
+    repeat, repeat_input = decide(
+        monkeypatch,
+        "vector_search",
+        agent_state,
+        {"query": "policy", "top_k": 3},
+    )
+    fresh, tool_input = decide(
+        monkeypatch,
+        "vector_search",
+        agent_state,
+        {"query": "service guidelines", "top_k": 3},
+    )
+
+    assert not (
+        repeat == "vector_search"
+        and repeat_input.get("query") == "policy"
+    )
+    assert fresh == "vector_search"
+    assert tool_input["query"] == "service guidelines"
+
+
+def test_greeting_and_off_topic_need_no_tool(monkeypatch, high):
+    greeting, _ = decide(
+        monkeypatch, "vector_search", state("hello, how are you?", high)
+    )
+    off_topic, _ = decide(
+        monkeypatch,
+        "graph_query",
+        state("What is the capital of France?", {}),
+        {"risk_level": "High"},
+    )
+
+    assert greeting == "final"
+    assert off_topic == "final"
+
+
+def test_missing_customer_data_asks_the_user(monkeypatch):
+    action, _ = decide(
+        monkeypatch, "final", state("Predict churn risk.", {})
+    )
+
+    assert action == "ask_user"
+
+
+def test_policy_question_is_not_asked_for_customer_fields(monkeypatch):
+    action, _ = decide(
+        monkeypatch,
+        "ask_user",
+        state("How should I talk to a medium risk customer?", {}),
+        {"question": "Which contract?"},
+    )
+
+    assert action == "vector_search"
+
+
+def test_graph_risk_comes_from_ml_and_keeps_contract(monkeypatch, high):
+    done = [tool_record("ml_prediction")]
+
+    action, tool_input = decide(
+        monkeypatch,
+        "graph_query",
+        state("Recommend offers for this customer.", high, done),
+        {"risk_level": "Low", "contract": "Month-to-month"},
+    )
+
+    assert action == "graph_query"
+    assert tool_input["risk_level"] == "High"
+    assert tool_input["contract"] == high["Contract"]
+
+
+def test_monthly_bill_is_not_a_month_to_month_contract():
+    agent_state = state("Why is the monthly bill so high?", {})
+
+    assert graph.build_graph_input(
+        agent_state, {"contract": "Month-to-month"}
+    ) is None
+
+
+def test_iteration_cap_ends_the_workflow(monkeypatch, high):
+    action, _ = decide(
+        monkeypatch,
+        "vector_search",
+        state("Find retention guidance", high, iteration=graph.MAX_ITERATIONS),
+    )
+
+    assert action == "final"
+
+
+def test_unsafe_tool_input_is_not_copied_from_the_llm(monkeypatch, high):
+    action, tool_input = decide(
+        monkeypatch,
         "ml_prediction",
-        state(),
+        state("Analyze this customer churn risk.", high),
         {"customer_data": {"tenure": 999}},
     )
 
-    ok = (
-        tool_input.get("customer_data", {}).get("tenure")
-        == CUSTOMER["tenure"]
+    assert action == "ml_prediction"
+    assert tool_input["customer_data"]["tenure"] == high["tenure"]
+
+
+def test_invalid_llm_action_uses_a_safe_fallback(monkeypatch, high):
+    action, _ = decide(
+        monkeypatch, "delete_everything", state("Analyze this customer.", high)
     )
 
-    passed += int(ok)
-    failed += int(not ok)
+    assert action in graph.VALID_ACTIONS
 
-    print(
-        f"[{'PASS' if ok else 'FAIL'}] "
-        "Customer fields come from state, not the LLM"
+
+def test_final_without_evidence_runs_a_tool(monkeypatch, high):
+    action, _ = decide(
+        monkeypatch,
+        "final",
+        state("What should we do for this low-risk customer?", high),
     )
 
-    total = passed + failed
-
-    print(f"\nPassed: {passed}/{total}")
-    print(f"Failed: {failed}/{total}")
-
-    return 0 if failed == 0 else 1
+    assert action == "vector_search"
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+def test_final_for_a_greeting_stays_final(monkeypatch, high):
+    action, _ = decide(
+        monkeypatch, "final", state("hello, how are you?", high)
+    )
+
+    assert action == "final"

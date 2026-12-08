@@ -35,15 +35,15 @@ class RetentionRetriever:
         if self.client is None:
             if not self.vector_db_path.exists():
                 raise FileNotFoundError(
-                    f"Vector database not found: {self.vector_db_path}"
+                    "Vector database not found. Run the ingestion script."
                 )
 
-            self.client = chromadb.PersistentClient(
+            client = chromadb.PersistentClient(
                 path=str(self.vector_db_path)
             )
 
             try:
-                self.collection = self.client.get_collection(
+                collection = client.get_collection(
                     name=self.collection_name
                 )
             except Exception as exc:
@@ -51,6 +51,9 @@ class RetentionRetriever:
                     f"ChromaDB collection '{self.collection_name}' "
                     f"was not found."
                 ) from exc
+
+            self.client = client
+            self.collection = collection
 
         if self.embedding_model is None:
             self.embedding_model = SentenceTransformer(
